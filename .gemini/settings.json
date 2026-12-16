@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "brickai": {
+      "command": "brickai",
+      "args": [
+        "mcp",
+        "serve",
+        "--root",
+        "."
+      ]
+    }
+  }
+}

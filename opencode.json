@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "brickai": {
+      "type": "local",
+      "command": [
+        "brickai",
+        "mcp",
+        "serve",
+        "--root",
+        "."
+      ]
+    }
+  }
+}

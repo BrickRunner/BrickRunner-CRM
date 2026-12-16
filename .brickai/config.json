@@ -1,0 +1,36 @@
+{
+  "schema_version": "2.0",
+  "host": "all",
+  "profile": "fullstack",
+  "activated_domain_packs": [
+    "backend-distributed",
+    "database-migrations",
+    "auth-and-payments",
+    "qa-automation",
+    "appsec-hardening"
+  ],
+  "detected_stack": {
+    "languages": [
+      "python"
+    ],
+    "frameworks": [
+      "numpy",
+      "playwright",
+      "pytest"
+    ],
+    "infra": [
+      "github-actions",
+      "sqlite"
+    ]
+  },
+  "mcp_server": {
+    "command": "brickai",
+    "args": [
+      "mcp",
+      "serve",
+      "--root",
+      "."
+    ],
+    "env": {}
+  }
+}
