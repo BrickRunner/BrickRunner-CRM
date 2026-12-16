@@ -12,10 +12,13 @@ import dramatiq
 from dramatiq.brokers.redis import RedisBroker
 import redis
 
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
 from brph.adapters.browser_agent import AsideCLIAdapter, BrowserTask, TaskStatus
 from brph.config.settings import BRPHSettings
 from brph.db.models import AgentRun, HunterJob
-from brph.db.session import AsyncSessionLocal
+from brph.db.session import get_database_url
 
 EMERGENCY_STOP_KEY = "brph:emergency_stop"
 BROWSER_LOCK_KEY = "brph:browser_session_lock"
@@ -63,79 +66,88 @@ dramatiq.set_broker(redis_broker)
 async def _run_job_async(job_id: str) -> str:
     settings = BRPHSettings.from_env()
     r = get_redis_client()
-
-    if is_emergency_stopped(r) or settings.emergency_stop:
-        async with AsyncSessionLocal() as db:
-            job = await db.get(HunterJob, UUID(job_id))
-            if job:
-                job.status = TaskStatus.STOPPED.value
-                job.error = "Halted by emergency_stop"
-                job.finished_at = datetime.now(timezone.utc)
-                await db.commit()
-        return TaskStatus.STOPPED.value
-
-    lock = r.lock(
-        BROWSER_LOCK_KEY,
-        timeout=settings.aside_cli.timeout_seconds + 30,
-        blocking_timeout=5,
+    worker_engine = create_async_engine(get_database_url(), poolclass=NullPool)
+    WorkerSession = async_sessionmaker(
+        bind=worker_engine, class_=AsyncSession, expire_on_commit=False
     )
-    if not lock.acquire(blocking=True):
-        raise RuntimeError("Could not acquire single-session browser lock")
 
     try:
-        async with AsyncSessionLocal() as db:
-            job = await db.get(HunterJob, UUID(job_id))
-            if not job:
-                return "not_found"
+        if is_emergency_stopped(r) or settings.emergency_stop:
+            async with WorkerSession() as db:
+                job = await db.get(HunterJob, UUID(job_id))
+                if job:
+                    job.status = TaskStatus.STOPPED.value
+                    job.error = "Halted by emergency_stop"
+                    job.finished_at = datetime.now(timezone.utc)
+                    await db.commit()
+            return TaskStatus.STOPPED.value
 
-            job.status = TaskStatus.RUNNING.value
-            job.started_at = datetime.now(timezone.utc)
-            run = AgentRun(
-                agent_name=str(job.config.get("agent", "market_scanner")),
-                job_id=job.id,
-                status=TaskStatus.RUNNING.value,
-                input=job.config,
-            )
-            db.add(run)
-            await db.commit()
+        lock = r.lock(
+            BROWSER_LOCK_KEY,
+            timeout=settings.aside_cli.timeout_seconds + 30,
+            blocking_timeout=5,
+        )
+        if not lock.acquire(blocking=True):
+            raise RuntimeError("Could not acquire single-session browser lock")
 
-            adapter = AsideCLIAdapter(
-                settings.aside_cli,
-                emergency_stop_checker=lambda: is_emergency_stopped(r),
-            )
-            task = BrowserTask(
-                task_id=str(job.id),
-                agent=str(job.config.get("agent", "market_scanner")),
-                target=str(job.config.get("target", "avito")),
-                action=str(job.config.get("action", "search_products")),
-                input=dict(job.config.get("input", {})),
-            )
-            result = await adapter.run_task(task)
-
-            now = datetime.now(timezone.utc)
-            job.status = result.status.value
-            job.finished_at = (
-                None if result.status == TaskStatus.NEEDS_HUMAN_INTERVENTION else now
-            )
-            job.error = "; ".join(result.errors) if result.errors else None
-            if result.session_id:
-                job.config = {**job.config, "aside_session_id": result.session_id}
-
-            run.status = result.status.value
-            run.output = {
-                "result": result.result,
-                "session_id": result.session_id,
-                "intervention_reason": result.intervention_reason,
-            }
-            run.error = job.error
-            run.finished_at = now
-            await db.commit()
-            return result.status.value
-    finally:
         try:
-            lock.release()
-        except redis.exceptions.LockError:
-            pass
+            async with WorkerSession() as db:
+                job = await db.get(HunterJob, UUID(job_id))
+                if not job:
+                    return "not_found"
+
+                job.status = TaskStatus.RUNNING.value
+                job.started_at = datetime.now(timezone.utc)
+                run = AgentRun(
+                    agent_name=str(job.config.get("agent", "market_scanner")),
+                    job_id=job.id,
+                    status=TaskStatus.RUNNING.value,
+                    input=job.config,
+                )
+                db.add(run)
+                await db.commit()
+
+                adapter = AsideCLIAdapter(
+                    settings.aside_cli,
+                    emergency_stop_checker=lambda: is_emergency_stopped(r),
+                )
+                task = BrowserTask(
+                    task_id=str(job.id),
+                    agent=str(job.config.get("agent", "market_scanner")),
+                    target=str(job.config.get("target", "avito")),
+                    action=str(job.config.get("action", "search_products")),
+                    input=dict(job.config.get("input", {})),
+                )
+                result = await adapter.run_task(task)
+
+                now = datetime.now(timezone.utc)
+                job.status = result.status.value
+                job.finished_at = (
+                    None
+                    if result.status == TaskStatus.NEEDS_HUMAN_INTERVENTION
+                    else now
+                )
+                job.error = "; ".join(result.errors) if result.errors else None
+                if result.session_id:
+                    job.config = {**job.config, "aside_session_id": result.session_id}
+
+                run.status = result.status.value
+                run.output = {
+                    "result": result.result,
+                    "session_id": result.session_id,
+                    "intervention_reason": result.intervention_reason,
+                }
+                run.error = job.error
+                run.finished_at = now
+                await db.commit()
+                return result.status.value
+        finally:
+            try:
+                lock.release()
+            except redis.exceptions.LockError:
+                pass
+    finally:
+        await worker_engine.dispose()
 
 
 @dramatiq.actor(queue_name="brph_browser", max_retries=1)
