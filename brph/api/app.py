@@ -12,18 +12,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from brph.adapters.browser_agent import AsideCLIAdapter, TaskStatus
 from brph.api.schemas import (
+    AvitoListingResponse,
     CategoryRuleResponse,
+    ChinaOfferResponse,
     CreateJobRequest,
+    EconomicsSimulateRequest,
+    EconomicsSimulateResponse,
     EmergencyStopRequest,
     EmergencyStopResponse,
     HealthResponse,
     JobResponse,
+    ListingDraftResponse,
+    MarketProductResponse,
     OverviewResponse,
+    PublishingBoardResponse,
     ResumeJobRequest,
 )
 from brph.config.settings import BRPHSettings
 from brph.db.models import (
     AvitoListing,
+    ChinaProduct,
     HunterJob,
     ListingDraft,
     MarketProduct,
@@ -243,3 +251,126 @@ async def toggle_emergency_stop(
 ) -> EmergencyStopResponse:
     active = set_emergency_stop(payload.enabled)
     return EmergencyStopResponse(emergency_stop=active)
+
+
+@app.get("/api/products", response_model=list[MarketProductResponse])
+async def list_products(
+    category: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db_session),
+) -> list[MarketProduct]:
+    stmt = select(MarketProduct).order_by(MarketProduct.created_at.desc())
+    if category:
+        stmt = stmt.where(MarketProduct.category == category)
+    if status:
+        stmt = stmt.where(MarketProduct.status == status)
+    stmt = stmt.limit(min(max(limit, 1), 200))
+    return list(await db.scalars(stmt))
+
+
+@app.get("/api/sourcing", response_model=list[ChinaOfferResponse])
+async def list_sourcing(
+    platform: str | None = None,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db_session),
+) -> list[ChinaProduct]:
+    stmt = select(ChinaProduct).order_by(ChinaProduct.last_checked_at.desc())
+    if platform:
+        stmt = stmt.where(ChinaProduct.platform == platform)
+    stmt = stmt.limit(min(max(limit, 1), 200))
+    return list(await db.scalars(stmt))
+
+
+@app.post("/api/economics/simulate", response_model=EconomicsSimulateResponse)
+async def simulate_economics(
+    payload: EconomicsSimulateRequest,
+) -> EconomicsSimulateResponse:
+    from brph.services.profit_engine import CostInputs, ProfitEngine
+
+    inputs = CostInputs(
+        price_cny=payload.price_cny,
+        exchange_rate=payload.exchange_rate,
+        target_selling_price_rub=payload.target_selling_price_rub,
+        china_logistics_rub=payload.china_logistics_rub,
+        international_logistics_rub=payload.international_logistics_rub,
+        customs_rub=payload.customs_rub,
+        other_expenses_rub=payload.other_expenses_rub,
+        marketplace_fee_percent=payload.marketplace_fee_percent,
+        tax_percent=payload.tax_percent,
+    )
+    breakdown = ProfitEngine.calculate(
+        inputs, min_margin_percent=payload.min_margin_percent
+    )
+    scenarios = ProfitEngine.scenario_analysis(
+        inputs, min_margin_percent=payload.min_margin_percent
+    )
+    return EconomicsSimulateResponse(
+        purchase_cost_rub=breakdown.purchase_cost_rub,
+        total_cost_rub=breakdown.total_cost_rub,
+        marketplace_fees_rub=breakdown.marketplace_fees_rub,
+        taxes_rub=breakdown.taxes_rub,
+        return_reserve_rub=breakdown.return_reserve_rub,
+        net_profit_rub=breakdown.net_profit_rub,
+        margin_percent=breakdown.margin_percent,
+        min_selling_price_rub=breakdown.min_selling_price_rub,
+        scenarios=scenarios,
+    )
+
+
+@app.get("/api/publishing", response_model=PublishingBoardResponse)
+async def list_publishing(
+    db: AsyncSession = Depends(get_db_session),
+) -> PublishingBoardResponse:
+    drafts = list(
+        await db.scalars(
+            select(ListingDraft).order_by(ListingDraft.created_at.desc()).limit(50)
+        )
+    )
+    listings = list(
+        await db.scalars(
+            select(AvitoListing).order_by(AvitoListing.published_at.desc()).limit(50)
+        )
+    )
+    return PublishingBoardResponse(drafts=drafts, listings=listings)
+
+
+@app.post("/api/products/{product_id}/publish")
+async def publish_product_listing(
+    product_id: UUID,
+    dry_run: bool = True,
+    db: AsyncSession = Depends(get_db_session),
+) -> dict[str, object]:
+    from brph.agents.publishing import AvitoPublisher
+    from brph.services.shop_integration import ShopIntegrationService
+
+    product = await db.get(MarketProduct, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    draft = await db.scalar(
+        select(ListingDraft)
+        .where(ListingDraft.market_product_id == product.id)
+        .order_by(ListingDraft.created_at.desc())
+    )
+    if not draft:
+        raise HTTPException(status_code=404, detail="ListingDraft not found")
+
+    try:
+        listing = await AvitoPublisher().publish(db, product, draft, dry_run=dry_run)
+    except (PermissionError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    shop_payload = await ShopIntegrationService.build_sync_payload(db, product)
+    return {
+        "listing_id": str(listing.id),
+        "status": listing.status,
+        "source_url": listing.source_url,
+        "shop_sync": shop_payload.to_dict(),
+    }
+
+
+@app.get("/api/analytics")
+async def get_analytics(db: AsyncSession = Depends(get_db_session)) -> dict[str, object]:
+    from brph.services.analytics import AnalyticsEngine
+
+    return await AnalyticsEngine.summarize(db)

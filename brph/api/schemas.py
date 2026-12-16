@@ -70,3 +70,92 @@ class EmergencyStopRequest(BaseModel):
 
 class EmergencyStopResponse(BaseModel):
     emergency_stop: bool
+
+
+class MarketProductResponse(BaseModel):
+    id: UUID
+    brand: str | None
+    model: str | None
+    category: str
+    title: str
+    reference_price: Decimal | None
+    currency: str
+    source: str
+    source_url: str
+    market_score: Decimal | None
+    status: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ChinaOfferResponse(BaseModel):
+    id: UUID
+    market_product_id: UUID
+    platform: str
+    supplier_id: UUID | None
+    source_url: str
+    title: str
+    price: Decimal
+    currency: str
+    moq: int
+    variants: dict[str, Any]
+    last_checked_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class EconomicsSimulateRequest(BaseModel):
+    price_cny: Decimal = Field(gt=0)
+    exchange_rate: Decimal = Field(gt=0)
+    target_selling_price_rub: Decimal = Field(gt=0)
+    china_logistics_rub: Decimal = Field(default=Decimal("400"), ge=0)
+    international_logistics_rub: Decimal = Field(default=Decimal("1200"), ge=0)
+    customs_rub: Decimal = Field(default=Decimal("0"), ge=0)
+    other_expenses_rub: Decimal = Field(default=Decimal("0"), ge=0)
+    marketplace_fee_percent: Decimal = Field(default=Decimal("5.00"), ge=0, le=50)
+    tax_percent: Decimal = Field(default=Decimal("6.00"), ge=0, le=50)
+    min_margin_percent: Decimal = Field(default=Decimal("25.00"), ge=0, le=80)
+
+
+class EconomicsSimulateResponse(BaseModel):
+    purchase_cost_rub: Decimal
+    total_cost_rub: Decimal
+    marketplace_fees_rub: Decimal
+    taxes_rub: Decimal
+    return_reserve_rub: Decimal
+    net_profit_rub: Decimal
+    margin_percent: Decimal
+    min_selling_price_rub: Decimal
+    scenarios: list[dict[str, str]]
+
+
+class ListingDraftResponse(BaseModel):
+    id: UUID
+    market_product_id: UUID
+    title: str
+    description: str
+    category: str
+    price: Decimal
+    currency: str
+    validation_status: str
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class AvitoListingResponse(BaseModel):
+    id: UUID
+    market_product_id: UUID
+    listing_draft_id: UUID
+    source_url: str | None
+    external_listing_id: str | None
+    status: str
+    published_at: datetime | None
+
+    model_config = {"from_attributes": True}
+
+
+class PublishingBoardResponse(BaseModel):
+    drafts: list[ListingDraftResponse]
+    listings: list[AvitoListingResponse]

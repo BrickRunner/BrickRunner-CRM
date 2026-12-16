@@ -88,3 +88,92 @@ export const api = {
       body: JSON.stringify({ enabled }),
     }),
 };
+
+
+export interface MarketProductItem {
+  id: string;
+  brand: string | null;
+  model: string | null;
+  category: ProductCategory;
+  title: string;
+  reference_price: string | null;
+  currency: string;
+  source: string;
+  source_url: string;
+  market_score: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface ChinaOfferItem {
+  id: string;
+  market_product_id: string;
+  platform: string;
+  source_url: string;
+  title: string;
+  price: string;
+  currency: string;
+  moq: number;
+  last_checked_at: string;
+}
+
+export interface EconomicsSimulateResult {
+  purchase_cost_rub: string;
+  total_cost_rub: string;
+  marketplace_fees_rub: string;
+  taxes_rub: string;
+  return_reserve_rub: string;
+  net_profit_rub: string;
+  margin_percent: string;
+  min_selling_price_rub: string;
+  scenarios: Array<{
+    rate_shift_percent: string;
+    exchange_rate: string;
+    total_cost_rub: string;
+    net_profit_rub: string;
+    margin_percent: string;
+  }>;
+}
+
+export interface PublishingBoard {
+  drafts: Array<{
+    id: string;
+    market_product_id: string;
+    title: string;
+    category: string;
+    price: string;
+    currency: string;
+    validation_status: string;
+    created_at: string;
+  }>;
+  listings: Array<{
+    id: string;
+    market_product_id: string;
+    source_url: string | null;
+    external_listing_id: string | null;
+    status: string;
+    published_at: string | null;
+  }>;
+}
+
+export const extendedApi = {
+  products: () => request<MarketProductItem[]>("/api/products?limit=50"),
+  sourcing: () => request<ChinaOfferItem[]>("/api/sourcing?limit=50"),
+  publishing: () => request<PublishingBoard>("/api/publishing"),
+  publishDryRun: (productId: string) =>
+    request<{ listing_id: string; status: string }>(
+      `/api/products/${productId}/publish?dry_run=true`,
+      { method: "POST" }
+    ),
+  simulateEconomics: (payload: {
+    price_cny: number;
+    exchange_rate: number;
+    target_selling_price_rub: number;
+    china_logistics_rub: number;
+    international_logistics_rub: number;
+  }) =>
+    request<EconomicsSimulateResult>("/api/economics/simulate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+};

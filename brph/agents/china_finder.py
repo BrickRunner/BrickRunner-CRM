@@ -1,0 +1,154 @@
+"""China Finder agent for 1688 and Taobao sourcing (Phase 3)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from brph.adapters.browser_agent import BrowserAgentAdapter, BrowserTask, TaskStatus
+from brph.core.security import sanitize_untrusted_text, validate_marketplace_url
+from brph.core.state_machine import ProductStatus, transition_status
+from brph.db.models import ChinaProduct, MarketProduct, Supplier
+
+
+class ChinaFinder:
+    """Searches 1688 and Taobao via BrowserAgentAdapter and persists offers."""
+
+    def __init__(self, adapter: BrowserAgentAdapter) -> None:
+        self.adapter = adapter
+
+    async def find_for_product(
+        self,
+        db: AsyncSession,
+        product: MarketProduct,
+        *,
+        platforms: tuple[str, ...] = ("1688", "taobao"),
+    ) -> tuple[TaskStatus, list[ChinaProduct], str | None]:
+        """Search Chinese marketplaces for matching supplier offers."""
+        current = ProductStatus(product.status)
+        if current == ProductStatus.DUPLICATE_CHECKED:
+            product.status = transition_status(
+                current, ProductStatus.SUPPLIER_SEARCH
+            ).value
+            await db.commit()
+
+        all_offers: list[ChinaProduct] = []
+        last_session: str | None = None
+        query = " ".join(
+            part for part in [product.brand or "", product.model or "", product.title] if part
+        ).strip()
+
+        for platform in platforms:
+            task = BrowserTask(
+                agent="china_finder",
+                target=platform,
+                action="search_suppliers",
+                input={
+                    "query": sanitize_untrusted_text(query, max_length=200),
+                    "category": product.category,
+                },
+            )
+            res = await self.adapter.run_task(task)
+            if res.session_id:
+                last_session = res.session_id
+            if res.status != TaskStatus.COMPLETED:
+                return res.status, all_offers, last_session
+
+            raw_offers = res.result.get("offers", [])
+            if isinstance(raw_offers, list):
+                saved = await self.ingest_offers(
+                    db, product=product, platform=platform, raw_offers=raw_offers
+                )
+                all_offers.extend(saved)
+
+        if all_offers and ProductStatus(product.status) == ProductStatus.SUPPLIER_SEARCH:
+            product.status = transition_status(
+                ProductStatus.SUPPLIER_SEARCH, ProductStatus.SUPPLIER_FOUND
+            ).value
+            await db.commit()
+
+        return TaskStatus.COMPLETED, all_offers, last_session
+
+    async def ingest_offers(
+        self,
+        db: AsyncSession,
+        *,
+        product: MarketProduct,
+        platform: str,
+        raw_offers: list[dict[str, Any]],
+    ) -> list[ChinaProduct]:
+        """Validate, deduplicate, and store 1688/Taobao offers without fabricating fields."""
+        saved_offers: list[ChinaProduct] = []
+
+        for offer in raw_offers:
+            url = validate_marketplace_url(str(offer.get("source_url", "")))
+            existing = await db.scalar(
+                select(ChinaProduct).where(ChinaProduct.source_url == url)
+            )
+            if existing:
+                continue
+
+            title = sanitize_untrusted_text(str(offer.get("title", "")), max_length=500)
+            if not title:
+                continue
+
+            price = Decimal(str(offer.get("price", "0")))
+            if price <= 0:
+                continue
+
+            supplier_id = None
+            supplier_url_raw = offer.get("supplier_url")
+            supplier_name = sanitize_untrusted_text(
+                str(offer.get("supplier_name", "")), max_length=240
+            )
+            if isinstance(supplier_url_raw, str) and supplier_url_raw.strip():
+                supplier_url = validate_marketplace_url(supplier_url_raw)
+                supplier = await db.scalar(
+                    select(Supplier).where(Supplier.source_url == supplier_url)
+                )
+                if not supplier:
+                    rating_raw = offer.get("supplier_rating")
+                    reviews_raw = offer.get("supplier_review_count")
+                    supplier = Supplier(
+                        platform=platform,
+                        name=supplier_name or "Unknown Supplier",
+                        source_url=supplier_url,
+                        rating=Decimal(str(rating_raw)) if rating_raw is not None else None,
+                        review_count=int(reviews_raw) if reviews_raw is not None else None,
+                        verification_status="UNKNOWN",
+                        evidence=dict(offer.get("supplier_evidence") or {}),
+                    )
+                    db.add(supplier)
+                    await db.flush()
+                supplier_id = supplier.id
+
+            images = [
+                validate_marketplace_url(str(img))
+                for img in (offer.get("images") or [])
+                if isinstance(img, str) and img.strip()
+            ]
+            variants = offer.get("variants") if isinstance(offer.get("variants"), dict) else {}
+
+            cp = ChinaProduct(
+                market_product_id=product.id,
+                platform=platform,
+                supplier_id=supplier_id,
+                source_url=url,
+                title=title,
+                price=price,
+                currency=str(offer.get("currency", "CNY"))[:8],
+                moq=max(1, int(offer.get("moq", 1))),
+                variants=variants,
+                images=images,
+                last_checked_at=datetime.now(timezone.utc),
+            )
+            db.add(cp)
+            await db.flush()
+            saved_offers.append(cp)
+
+        await db.commit()
+        return saved_offers
