@@ -1,0 +1,10 @@
+fastapi>=0.115,<1
+uvicorn[standard]>=0.32,<1
+sqlalchemy[asyncio]>=2.0,<3
+asyncpg>=0.30,<1
+psycopg[binary]>=3.2,<4
+alembic>=1.14,<2
+dramatiq[redis]>=1.17,<2
+redis>=5.2,<6
+httpx>=0.28,<1
+pydantic>=2.10,<3

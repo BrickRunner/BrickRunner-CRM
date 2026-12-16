@@ -1,0 +1,144 @@
+"""Redis + Dramatiq task queue with P0-P3 priorities, single-session lock, and Emergency Stop."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+from enum import IntEnum
+import os
+from uuid import UUID
+
+import dramatiq
+from dramatiq.brokers.redis import RedisBroker
+import redis
+
+from brph.adapters.browser_agent import AsideCLIAdapter, BrowserTask, TaskStatus
+from brph.config.settings import BRPHSettings
+from brph.db.models import AgentRun, HunterJob
+from brph.db.session import AsyncSessionLocal
+
+EMERGENCY_STOP_KEY = "brph:emergency_stop"
+BROWSER_LOCK_KEY = "brph:browser_session_lock"
+
+
+class JobPriority(IntEnum):
+    """Queue priorities (lower number = higher priority in Dramatiq)."""
+
+    P0_RECOVERY = 0
+    P1_CANDIDATE = 10
+    P2_DISCOVERY = 20
+    P3_ANALYTICS = 30
+
+
+def get_redis_url() -> str:
+    """Return Redis URL from environment."""
+    return os.getenv("BRPH_REDIS_URL", "redis://localhost:6379/0")
+
+
+def get_redis_client() -> redis.Redis:
+    """Create synchronous Redis client for control flags and locks."""
+    return redis.Redis.from_url(get_redis_url(), decode_responses=True)
+
+
+def is_emergency_stopped(client: redis.Redis | None = None) -> bool:
+    """Check whether global emergency stop is active in Redis."""
+    r = client or get_redis_client()
+    return r.get(EMERGENCY_STOP_KEY) == "1"
+
+
+def set_emergency_stop(enabled: bool, client: redis.Redis | None = None) -> bool:
+    """Set or clear the global emergency stop flag in Redis."""
+    r = client or get_redis_client()
+    if enabled:
+        r.set(EMERGENCY_STOP_KEY, "1")
+    else:
+        r.delete(EMERGENCY_STOP_KEY)
+    return enabled
+
+
+redis_broker = RedisBroker(url=get_redis_url())
+dramatiq.set_broker(redis_broker)
+
+
+async def _run_job_async(job_id: str) -> str:
+    settings = BRPHSettings.from_env()
+    r = get_redis_client()
+
+    if is_emergency_stopped(r) or settings.emergency_stop:
+        async with AsyncSessionLocal() as db:
+            job = await db.get(HunterJob, UUID(job_id))
+            if job:
+                job.status = TaskStatus.STOPPED.value
+                job.error = "Halted by emergency_stop"
+                job.finished_at = datetime.now(timezone.utc)
+                await db.commit()
+        return TaskStatus.STOPPED.value
+
+    lock = r.lock(
+        BROWSER_LOCK_KEY,
+        timeout=settings.aside_cli.timeout_seconds + 30,
+        blocking_timeout=5,
+    )
+    if not lock.acquire(blocking=True):
+        raise RuntimeError("Could not acquire single-session browser lock")
+
+    try:
+        async with AsyncSessionLocal() as db:
+            job = await db.get(HunterJob, UUID(job_id))
+            if not job:
+                return "not_found"
+
+            job.status = TaskStatus.RUNNING.value
+            job.started_at = datetime.now(timezone.utc)
+            run = AgentRun(
+                agent_name=str(job.config.get("agent", "market_scanner")),
+                job_id=job.id,
+                status=TaskStatus.RUNNING.value,
+                input=job.config,
+            )
+            db.add(run)
+            await db.commit()
+
+            adapter = AsideCLIAdapter(
+                settings.aside_cli,
+                emergency_stop_checker=lambda: is_emergency_stopped(r),
+            )
+            task = BrowserTask(
+                task_id=str(job.id),
+                agent=str(job.config.get("agent", "market_scanner")),
+                target=str(job.config.get("target", "avito")),
+                action=str(job.config.get("action", "search_products")),
+                input=dict(job.config.get("input", {})),
+            )
+            result = await adapter.run_task(task)
+
+            now = datetime.now(timezone.utc)
+            job.status = result.status.value
+            job.finished_at = (
+                None if result.status == TaskStatus.NEEDS_HUMAN_INTERVENTION else now
+            )
+            job.error = "; ".join(result.errors) if result.errors else None
+            if result.session_id:
+                job.config = {**job.config, "aside_session_id": result.session_id}
+
+            run.status = result.status.value
+            run.output = {
+                "result": result.result,
+                "session_id": result.session_id,
+                "intervention_reason": result.intervention_reason,
+            }
+            run.error = job.error
+            run.finished_at = now
+            await db.commit()
+            return result.status.value
+    finally:
+        try:
+            lock.release()
+        except redis.exceptions.LockError:
+            pass
+
+
+@dramatiq.actor(queue_name="brph_browser", max_retries=1)
+def execute_browser_job(job_id: str) -> str:
+    """Dramatiq actor executing a single BRPH browser job."""
+    return asyncio.run(_run_job_async(job_id))
