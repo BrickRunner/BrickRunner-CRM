@@ -98,3 +98,22 @@ async def test_timeout_returns_failed_status() -> None:
         res = await adapter.run_task(task)
     assert res.status == TaskStatus.FAILED
     assert "timed out" in res.errors[0]
+
+
+@pytest.mark.asyncio
+async def test_avito_ip_block_string_triggers_intervention_even_on_rc_zero() -> None:
+    adapter = AsideCLIAdapter()
+    task = BrowserTask(agent="market_scanner", target="avito", action="search_products")
+    with patch.object(
+        adapter,
+        "_run_subprocess",
+        new=AsyncMock(
+            return_value=(
+                0,
+                "**NEEDS_HUMAN_INTERVENTION**\nАвито показал сообщение, что страница не загрузилась из-за проблем с IP и требуется проверка.",
+                "",
+            )
+        ),
+    ):
+        res = await adapter.run_task(task)
+    assert res.status == TaskStatus.NEEDS_HUMAN_INTERVENTION

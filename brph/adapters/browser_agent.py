@@ -32,12 +32,14 @@ class TaskStatus(str, Enum):
 
 
 _INTERVENTION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bNEEDS_HUMAN_INTERVENTION\b"),
     re.compile(r"\bcaptcha\b", re.IGNORECASE),
     re.compile(r"подтвердите[, ]+что вы не робот", re.IGNORECASE),
     re.compile(r"verify you are human", re.IGNORECASE),
     re.compile(r"account.{0,20}(blocked|suspended|locked)", re.IGNORECASE),
     re.compile(r"доступ.{0,20}(ограничен|заблокирован)", re.IGNORECASE),
-    re.compile(r"требуется.{0,20}(подтверждение|верификация|вход)", re.IGNORECASE),
+    re.compile(r"проблем.{0,20}IP", re.IGNORECASE),
+    re.compile(r"требуется.{0,20}(подтверждение|верификация|проверка|вход)", re.IGNORECASE),
 )
 
 _SESSION_ID_RE = re.compile(r"\b(ses_[A-Za-z0-9_-]{4,})\b")
