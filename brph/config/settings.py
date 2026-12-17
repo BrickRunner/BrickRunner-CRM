@@ -6,6 +6,11 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import Enum
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent.parent.parent / ".env")
 
 
 class ProductCategory(str, Enum):
