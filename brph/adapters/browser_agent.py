@@ -42,7 +42,9 @@ _INTERVENTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"требуется.{0,20}(подтверждение|верификация|проверка|вход)", re.IGNORECASE),
 )
 
-_SESSION_ID_RE = re.compile(r"\b(ses_[A-Za-z0-9_-]{4,})\b")
+_SESSION_ID_RE = re.compile(
+    r"(?:\b(ses_[A-Za-z0-9_-]{4,})\b|created new session:\s*([A-Za-z0-9_-]{6,}))"
+)
 
 
 @dataclass(frozen=True)
@@ -111,9 +113,11 @@ def detect_human_intervention(text: str) -> str | None:
 
 
 def extract_session_id(text: str) -> str | None:
-    """Extract Aside session id (ses_...) from CLI output if present."""
+    """Extract Aside session id from CLI output if present."""
     match = _SESSION_ID_RE.search(text or "")
-    return match.group(1) if match else None
+    if not match:
+        return None
+    return match.group(1) or match.group(2)
 
 
 class AsideCLIAdapter(BrowserAgentAdapter):
@@ -134,6 +138,8 @@ class AsideCLIAdapter(BrowserAgentAdapter):
             flags.extend(["--profile", self.config.profile])
         if self.config.host:
             flags.extend(["--host", self.config.host])
+        if self.config.speed:
+            flags.extend(["--speed", self.config.speed])
         if self.config.effort:
             flags.extend(["--effort", self.config.effort])
         if self.config.model:
@@ -238,12 +244,21 @@ class AsideCLIAdapter(BrowserAgentAdapter):
             )
 
         parsed_result: dict[str, Any] = {"raw_output": sanitize_untrusted_text(safe_stdout)}
+        stripped = stdout.strip()
         try:
-            maybe_json = json.loads(stdout.strip())
+            maybe_json = json.loads(stripped)
             if isinstance(maybe_json, dict):
                 parsed_result = maybe_json
         except json.JSONDecodeError:
-            pass
+            first_brace = stripped.find("{")
+            last_brace = stripped.rfind("}")
+            if first_brace != -1 and last_brace > first_brace:
+                try:
+                    maybe_json = json.loads(stripped[first_brace : last_brace + 1])
+                    if isinstance(maybe_json, dict):
+                        parsed_result = maybe_json
+                except json.JSONDecodeError:
+                    pass
 
         return BrowserTaskResult(
             task_id=task_id,

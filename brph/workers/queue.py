@@ -140,6 +140,23 @@ async def _run_job_async(job_id: str) -> str:
                 run.error = job.error
                 run.finished_at = now
                 await db.commit()
+
+                if (
+                    result.status == TaskStatus.COMPLETED
+                    and isinstance(result.result.get("items"), list)
+                ):
+                    from brph.agents.market_scanner import MarketScanner
+                    from brph.config.settings import ProductCategory
+
+                    cat_val = str(
+                        job.config.get("input", {}).get("category", "shoes")
+                    )
+                    await MarketScanner(adapter).ingest_observations(
+                        db,
+                        category=ProductCategory(cat_val),
+                        raw_items=result.result["items"],
+                    )
+
                 return result.status.value
         finally:
             try:

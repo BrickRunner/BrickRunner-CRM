@@ -62,7 +62,8 @@ class AsideCLIConfig:
     profile: str | None = None
     host: str | None = None
     permission_mode: str = "guard"
-    effort: str = "medium"
+    speed: str = "fast"
+    effort: str = "low"
     model: str | None = None
     timeout_seconds: int = 180
 
@@ -96,7 +97,8 @@ class BRPHSettings:
             profile=os.getenv("BRPH_ASIDE_PROFILE", "").strip() or None,
             host=os.getenv("BRPH_ASIDE_HOST", "").strip() or None,
             permission_mode="guard",  # Always enforce guard mode by default
-            effort=os.getenv("BRPH_ASIDE_EFFORT", "medium").strip() or "medium",
+            speed=os.getenv("BRPH_ASIDE_SPEED", "fast").strip() or "fast",
+            effort=os.getenv("BRPH_ASIDE_EFFORT", "low").strip() or "low",
             model=os.getenv("BRPH_ASIDE_MODEL", "").strip() or None,
             timeout_seconds=max(30, int(os.getenv("BRPH_BROWSER_TIMEOUT", "180"))),
         )
