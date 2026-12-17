@@ -313,3 +313,177 @@ class AsideCLIAdapter(BrowserAgentAdapter):
             return rc == 0
         except (asyncio.TimeoutError, FileNotFoundError):
             return False
+
+
+class AsideREPLAdapter(BrowserAgentAdapter):
+    """Direct Playwright-style browser adapter via `aside repl` (no cloud LLM)."""
+
+    def __init__(
+        self,
+        config: AsideCLIConfig | None = None,
+        *,
+        emergency_stop_checker: Any = None,
+    ) -> None:
+        self.config = config or AsideCLIConfig(engine="aside_repl")
+        self._emergency_stop_checker = emergency_stop_checker or (lambda: False)
+
+    @staticmethod
+    def build_search_url(task: BrowserTask) -> str:
+        from urllib.parse import quote_plus
+
+        explicit_url = task.input.get("url")
+        if isinstance(explicit_url, str) and explicit_url.strip():
+            return validate_marketplace_url(explicit_url)
+
+        keywords = task.input.get("keywords") or []
+        query = " ".join(str(k).strip() for k in keywords if str(k).strip())
+        if not query:
+            query = str(task.input.get("query") or task.input.get("theme") or "кроссовки")
+        encoded = quote_plus(query)
+        if task.target == "avito":
+            return validate_marketplace_url(f"https://www.avito.ru/all?q={encoded}")
+        if task.target == "1688":
+            return validate_marketplace_url(
+                f"https://s.1688.com/selloffer/offer_search.htm?keywords={encoded}"
+            )
+        if task.target == "taobao":
+            return validate_marketplace_url(
+                f"https://s.taobao.com/search?q={encoded}"
+            )
+        raise ValueError(f"Unsupported marketplace target: {task.target}")
+
+    @staticmethod
+    def build_avito_search_js(search_url: str, max_results: int = 20) -> str:
+        safe_url_json = json.dumps(search_url)
+        return (
+            f"const page = await openTab({safe_url_json});\n"
+            "await page.waitForTimeout(3000);\n"
+            "const data = await page.evaluate((limit) => {\n"
+            "  const bodyText = (document.body?.innerText || '').slice(0, 1500);\n"
+            "  const title = document.title || '';\n"
+            "  if (/проблем.*IP|доступ ограничен|captcha|подтвердите, что вы не робот|firewall/i.test(bodyText + ' ' + title)) {\n"
+            "    return { intervention: title || 'Avito verification required', items: [] };\n"
+            "  }\n"
+            "  const cards = Array.from(document.querySelectorAll('[data-marker=\"item\"]')).slice(0, limit);\n"
+            "  const items = cards.map((el) => {\n"
+            "    const linkEl = el.querySelector('a[data-marker=\"item-title\"]') || el.querySelector('a[href*=\"/\"]');\n"
+            "    const titleEl = el.querySelector('[itemprop=\"name\"], h3, [data-marker=\"item-title\"]');\n"
+            "    const priceMeta = el.querySelector('meta[itemprop=\"price\"]');\n"
+            "    const priceText = priceMeta?.getAttribute('content') || el.querySelector('[data-marker=\"item-price\"]')?.textContent || '0';\n"
+            "    const numericPrice = priceText.replace(/[^0-9]/g, '') || '0';\n"
+            "    const imgEl = el.querySelector('img');\n"
+            "    const href = linkEl ? new URL(linkEl.getAttribute('href'), 'https://www.avito.ru').toString() : '';\n"
+            "    return {\n"
+            "      title: (titleEl?.textContent || '').trim(),\n"
+            "      price: numericPrice,\n"
+            "      source_url: href,\n"
+            "      images: imgEl?.src ? [imgEl.src] : [],\n"
+            "      location: (el.querySelector('[data-marker=\"item-address\"]')?.textContent || '').trim()\n"
+            "    };\n"
+            "  }).filter(x => x.title && x.source_url && Number(x.price) > 0);\n"
+            "  return { page_title: title, items };\n"
+            f"}}, {int(max_results)});\n"
+            "console.log(JSON.stringify(data));"
+        )
+
+    def build_repl_command(self, js_code: str, title: str = "BRPH Browser Task") -> list[str]:
+        cmd = [self.config.binary, "repl", "--agent", "antigravity", "--title", title]
+        if self.config.profile:
+            cmd.extend(["--profile", self.config.profile])
+        if self.config.host:
+            cmd.extend(["--host", self.config.host])
+        cmd.append(js_code)
+        return cmd
+
+    async def _run_subprocess(self, argv: list[str]) -> tuple[int, str, str]:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout_b, stderr_b = await asyncio.wait_for(
+                proc.communicate(),
+                timeout=self.config.timeout_seconds,
+            )
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise
+        return (
+            proc.returncode or 0,
+            stdout_b.decode("utf-8", errors="replace"),
+            stderr_b.decode("utf-8", errors="replace"),
+        )
+
+    async def run_task(self, task: BrowserTask) -> BrowserTaskResult:
+        assert_not_emergency_stopped(bool(self._emergency_stop_checker()))
+        search_url = self.build_search_url(task)
+        max_results = int(task.input.get("max_results", 20))
+        js_code = self.build_avito_search_js(search_url, max_results=max_results)
+        argv = self.build_repl_command(js_code, title=f"BRPH {task.target} {task.action}")
+
+        try:
+            rc, stdout, stderr = await self._run_subprocess(argv)
+        except asyncio.TimeoutError:
+            return BrowserTaskResult(
+                task_id=task.task_id,
+                status=TaskStatus.FAILED,
+                errors=[f"aside repl timed out after {self.config.timeout_seconds}s"],
+            )
+        except FileNotFoundError:
+            return BrowserTaskResult(
+                task_id=task.task_id,
+                status=TaskStatus.FAILED,
+                errors=[f"aside CLI binary not found: {self.config.binary}"],
+            )
+
+        if rc != 0:
+            err = sanitize_untrusted_text(redact_secrets(stderr or stdout), max_length=800)
+            return BrowserTaskResult(
+                task_id=task.task_id,
+                status=TaskStatus.FAILED,
+                errors=[f"aside repl exited with code {rc}: {err}"],
+            )
+
+        stripped = stdout.strip()
+        first_brace = stripped.find("{")
+        last_brace = stripped.rfind("}")
+        if first_brace != -1 and last_brace > first_brace:
+            try:
+                parsed = json.loads(stripped[first_brace : last_brace + 1])
+                if isinstance(parsed, dict):
+                    if parsed.get("intervention"):
+                        return BrowserTaskResult(
+                            task_id=task.task_id,
+                            status=TaskStatus.NEEDS_HUMAN_INTERVENTION,
+                            intervention_reason=str(parsed["intervention"]),
+                            errors=[
+                                f"Human intervention required ({parsed['intervention']})."
+                            ],
+                        )
+                    return BrowserTaskResult(
+                        task_id=task.task_id,
+                        status=TaskStatus.COMPLETED,
+                        result=parsed,
+                    )
+            except json.JSONDecodeError:
+                pass
+
+        return BrowserTaskResult(
+            task_id=task.task_id,
+            status=TaskStatus.COMPLETED,
+            result={"raw_output": sanitize_untrusted_text(redact_secrets(stdout))},
+        )
+
+    async def resume_task(
+        self, task_id: str, session_id: str, prompt: str = "Continue task"
+    ) -> BrowserTaskResult:
+        return BrowserTaskResult(
+            task_id=task_id,
+            status=TaskStatus.FAILED,
+            errors=["AsideREPLAdapter runs stateless tab scripts; re-run job instead."],
+        )
+
+    async def stop_session(self, session_id: str) -> bool:
+        return True

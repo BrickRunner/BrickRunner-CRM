@@ -64,13 +64,14 @@ class AsideCLIConfig:
     """Settings for the Aside CLI browser agent adapter."""
 
     binary: str = "aside"
+    engine: str = "aside_repl"
     profile: str | None = None
     host: str | None = None
     permission_mode: str = "guard"
     speed: str = "fast"
     effort: str = "low"
     model: str | None = None
-    timeout_seconds: int = 180
+    timeout_seconds: int = 120
 
 
 @dataclass
@@ -99,13 +100,14 @@ class BRPHSettings:
         """Build settings from environment variables with safe defaults."""
         aside_cfg = AsideCLIConfig(
             binary=os.getenv("BRPH_ASIDE_BINARY", "aside").strip() or "aside",
+            engine=os.getenv("BRPH_BROWSER_ENGINE", "aside_repl").strip() or "aside_repl",
             profile=os.getenv("BRPH_ASIDE_PROFILE", "").strip() or None,
             host=os.getenv("BRPH_ASIDE_HOST", "").strip() or None,
             permission_mode="guard",  # Always enforce guard mode by default
             speed=os.getenv("BRPH_ASIDE_SPEED", "fast").strip() or "fast",
             effort=os.getenv("BRPH_ASIDE_EFFORT", "low").strip() or "low",
             model=os.getenv("BRPH_ASIDE_MODEL", "").strip() or None,
-            timeout_seconds=max(30, int(os.getenv("BRPH_BROWSER_TIMEOUT", "180"))),
+            timeout_seconds=max(30, int(os.getenv("BRPH_BROWSER_TIMEOUT", "120"))),
         )
         return cls(
             environment=os.getenv("BRPH_ENV", "development").strip() or "development",

@@ -117,3 +117,44 @@ async def test_avito_ip_block_string_triggers_intervention_even_on_rc_zero() -> 
     ):
         res = await adapter.run_task(task)
     assert res.status == TaskStatus.NEEDS_HUMAN_INTERVENTION
+
+
+@pytest.mark.asyncio
+async def test_aside_repl_adapter_extracts_items_and_detects_intervention() -> None:
+    from brph.adapters.browser_agent import AsideREPLAdapter
+
+    adapter = AsideREPLAdapter(AsideCLIConfig(engine="aside_repl", profile="prof1"))
+    task = BrowserTask(
+        agent="market_scanner",
+        target="avito",
+        action="search_products",
+        input={"keywords": ["майка Nike Aeroswift"]},
+    )
+    with patch.object(
+        adapter,
+        "_run_subprocess",
+        new=AsyncMock(
+            return_value=(
+                0,
+                '{"page_title":"Avito","items":[{"title":"Майка Nike Aeroswift","price":"3500","source_url":"https://www.avito.ru/moskva/123","images":[]}]}',
+                "",
+            )
+        ),
+    ):
+        res = await adapter.run_task(task)
+    assert res.status == TaskStatus.COMPLETED
+    assert len(res.result["items"]) == 1
+
+    with patch.object(
+        adapter,
+        "_run_subprocess",
+        new=AsyncMock(
+            return_value=(
+                0,
+                '{"intervention":"Доступ ограничен","items":[]}',
+                "",
+            )
+        ),
+    ):
+        res_blocked = await adapter.run_task(task)
+    assert res_blocked.status == TaskStatus.NEEDS_HUMAN_INTERVENTION

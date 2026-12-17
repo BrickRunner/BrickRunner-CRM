@@ -15,7 +15,12 @@ import redis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from brph.adapters.browser_agent import AsideCLIAdapter, BrowserTask, TaskStatus
+from brph.adapters.browser_agent import (
+    AsideCLIAdapter,
+    AsideREPLAdapter,
+    BrowserTask,
+    TaskStatus,
+)
 from brph.config.settings import BRPHSettings
 from brph.db.models import AgentRun, HunterJob
 from brph.db.session import get_database_url
@@ -107,9 +112,16 @@ async def _run_job_async(job_id: str) -> str:
                 db.add(run)
                 await db.commit()
 
-                adapter = AsideCLIAdapter(
-                    settings.aside_cli,
-                    emergency_stop_checker=lambda: is_emergency_stopped(r),
+                adapter = (
+                    AsideREPLAdapter(
+                        settings.aside_cli,
+                        emergency_stop_checker=lambda: is_emergency_stopped(r),
+                    )
+                    if settings.aside_cli.engine == "aside_repl"
+                    else AsideCLIAdapter(
+                        settings.aside_cli,
+                        emergency_stop_checker=lambda: is_emergency_stopped(r),
+                    )
                 )
                 task = BrowserTask(
                     task_id=str(job.id),
