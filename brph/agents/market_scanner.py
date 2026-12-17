@@ -12,7 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from brph.adapters.browser_agent import BrowserAgentAdapter, BrowserTask, TaskStatus
 from brph.config.settings import ProductCategory
-from brph.core.security import sanitize_untrusted_text, validate_marketplace_url
+from brph.core.security import (
+    canonicalize_marketplace_url,
+    sanitize_untrusted_text,
+    validate_marketplace_url,
+)
 from brph.core.state_machine import ProductStatus, transition_status
 from brph.db.models import MarketListing, MarketProduct
 
@@ -96,7 +100,7 @@ class MarketScanner:
         ]
 
         for item in raw_items:
-            url = validate_marketplace_url(str(item.get("source_url", "")))
+            url = canonicalize_marketplace_url(str(item.get("source_url", "")))
             title = sanitize_untrusted_text(str(item.get("title", "")), max_length=500)
             if not title:
                 continue

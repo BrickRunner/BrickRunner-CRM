@@ -11,7 +11,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from brph.adapters.browser_agent import BrowserAgentAdapter, BrowserTask, TaskStatus
-from brph.core.security import sanitize_untrusted_text, validate_marketplace_url
+from brph.core.security import (
+    canonicalize_marketplace_url,
+    sanitize_untrusted_text,
+    validate_marketplace_url,
+)
 from brph.core.state_machine import ProductStatus, transition_status
 from brph.db.models import ChinaProduct, MarketProduct, Supplier
 
@@ -111,7 +115,7 @@ class ChinaFinder:
         saved_offers: list[ChinaProduct] = []
 
         for offer in raw_offers:
-            url = validate_marketplace_url(str(offer.get("source_url", "")))
+            url = canonicalize_marketplace_url(str(offer.get("source_url", "")))
             existing = await db.scalar(
                 select(ChinaProduct).where(ChinaProduct.source_url == url)
             )
@@ -132,7 +136,7 @@ class ChinaFinder:
                 str(offer.get("supplier_name", "")), max_length=240
             )
             if isinstance(supplier_url_raw, str) and supplier_url_raw.strip():
-                supplier_url = validate_marketplace_url(supplier_url_raw)
+                supplier_url = canonicalize_marketplace_url(supplier_url_raw)
                 supplier = await db.scalar(
                     select(Supplier).where(Supplier.source_url == supplier_url)
                 )

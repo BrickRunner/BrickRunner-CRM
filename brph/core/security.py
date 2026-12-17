@@ -129,3 +129,25 @@ def redact_secrets(text: str) -> str:
     for pattern, replacement in _SECRET_PATTERNS:
         masked = pattern.sub(replacement, masked)
     return masked
+
+
+def canonicalize_marketplace_url(url: str, max_length: int = 1000) -> str:
+    """Validate and strip noisy tracking query params from marketplace URLs."""
+    from urllib.parse import parse_qs, urlencode, urlunparse
+
+    validated = validate_marketplace_url(url)
+    parsed = urlparse(validated)
+    host = (parsed.hostname or "").lower()
+
+    if "avito.ru" in host or "1688.com" in host:
+        clean = urlunparse((parsed.scheme, parsed.netloc, parsed.path, "", "", ""))
+        return clean[:max_length]
+
+    if "taobao.com" in host or "tmall.com" in host:
+        qs = parse_qs(parsed.query)
+        keep = {k: qs[k][0] for k in ("id",) if k in qs and qs[k]}
+        query_str = urlencode(keep) if keep else ""
+        clean = urlunparse((parsed.scheme, parsed.netloc, parsed.path, "", query_str, ""))
+        return clean[:max_length]
+
+    return validated[:max_length]
