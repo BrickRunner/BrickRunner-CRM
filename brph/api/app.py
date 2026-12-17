@@ -16,6 +16,7 @@ from brph.api.schemas import (
     AvitoListingResponse,
     CategoryRuleResponse,
     ChinaOfferResponse,
+    ComparisonRowResponse,
     CreateJobRequest,
     EconomicsSimulateRequest,
     EconomicsSimulateResponse,
@@ -415,7 +416,8 @@ async def analyze_product_full_workflow(
             "offers_found": 0,
         }
 
-    best_offer = min(offers, key=lambda o: o.price)
+    real_offers = [o for o in offers if o.price >= Decimal("10.00")]
+    best_offer = min(real_offers or offers, key=lambda o: o.price)
     supplier = (
         await db.get(Supplier, best_offer.supplier_id)
         if best_offer.supplier_id
@@ -436,3 +438,67 @@ async def analyze_product_full_workflow(
         "best_offer_url": best_offer.source_url,
         "evaluation": eval_res,
     }
+
+
+@app.get("/api/comparison", response_model=list[ComparisonRowResponse])
+async def get_comparison_table(
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db_session),
+) -> list[ComparisonRowResponse]:
+    """Return unified Russia (Avito) vs China (1688/Taobao) unit-economics table."""
+    from brph.services.profit_engine import ProfitEngine
+
+    products = list(
+        await db.scalars(
+            select(MarketProduct)
+            .order_by(MarketProduct.created_at.desc())
+            .limit(min(max(limit, 1), 200))
+        )
+    )
+    rows: list[ComparisonRowResponse] = []
+    for p in products:
+        offers = list(
+            await db.scalars(
+                select(ChinaProduct)
+                .where(ChinaProduct.market_product_id == p.id)
+                .order_by(ChinaProduct.price.asc())
+            )
+        )
+        real_offers = [o for o in offers if o.price >= Decimal("10.00")]
+        best = real_offers[0] if real_offers else (offers[0] if offers else None)
+
+        china_cost = None
+        gross_spread = None
+        net_profit = None
+        margin_pct = None
+        if best is not None and p.reference_price and p.reference_price > 0:
+            breakdown = ProfitEngine.calculate_brickrunner_china_formula(
+                price_cny=best.price,
+                target_selling_price_rub=p.reference_price,
+            )
+            china_cost = breakdown.total_cost_rub
+            gross_spread = (p.reference_price - china_cost).quantize(Decimal("0.01"))
+            net_profit = breakdown.net_profit_rub
+            margin_pct = breakdown.margin_percent
+
+        rows.append(
+            ComparisonRowResponse(
+                product_id=p.id,
+                title=p.title,
+                category=p.category,
+                status=p.status,
+                avito_url=p.source_url,
+                russia_price_rub=p.reference_price,
+                china_offer_id=best.id if best else None,
+                china_platform=best.platform if best else None,
+                china_title=best.title if best else None,
+                china_url=best.source_url if best else None,
+                china_price_cny=best.price if best else None,
+                china_offers_count=len(offers),
+                china_cost_rub=china_cost,
+                gross_spread_rub=gross_spread,
+                net_profit_rub=net_profit,
+                margin_percent=margin_pct,
+            )
+        )
+    return rows

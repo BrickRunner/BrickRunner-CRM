@@ -159,3 +159,22 @@ class AvitoListingResponse(BaseModel):
 class PublishingBoardResponse(BaseModel):
     drafts: list[ListingDraftResponse]
     listings: list[AvitoListingResponse]
+
+
+class ComparisonRowResponse(BaseModel):
+    product_id: UUID
+    title: str
+    category: str
+    status: str
+    avito_url: str
+    russia_price_rub: Decimal | None
+    china_offer_id: UUID | None
+    china_platform: str | None
+    china_title: str | None
+    china_url: str | None
+    china_price_cny: Decimal | None
+    china_offers_count: int
+    china_cost_rub: Decimal | None
+    gross_spread_rub: Decimal | None
+    net_profit_rub: Decimal | None
+    margin_percent: Decimal | None

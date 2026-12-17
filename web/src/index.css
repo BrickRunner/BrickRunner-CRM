@@ -1,1 +1,30 @@
 @import "tailwindcss";
+
+/* BrickAITools Design Preset: editorial-swiss */
+:root {
+  --bg: #f7f6f2;
+  --surface: #ffffff;
+  --surface-alt: #eeece4;
+  --fg: #111214;
+  --muted: #52555c;
+  --accent: #c8321b;
+  --accent-fg: #ffffff;
+  --border: #d6d3c9;
+  --ok: #156d3f;
+  --warn: #a16207;
+  --font-display: "Helvetica Neue", "Inter", Arial, system-ui, sans-serif;
+  --font-body: "Inter", "Helvetica Neue", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}

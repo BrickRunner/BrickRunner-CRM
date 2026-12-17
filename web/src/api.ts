@@ -185,3 +185,27 @@ export const extendedApi = {
       body: JSON.stringify(payload),
     }),
 };
+
+
+export interface ComparisonRow {
+  product_id: string;
+  title: string;
+  category: ProductCategory;
+  status: string;
+  avito_url: string;
+  russia_price_rub: string | null;
+  china_offer_id: string | null;
+  china_platform: string | null;
+  china_title: string | null;
+  china_url: string | null;
+  china_price_cny: string | null;
+  china_offers_count: number;
+  china_cost_rub: string | null;
+  gross_spread_rub: string | null;
+  net_profit_rub: string | null;
+  margin_percent: string | null;
+}
+
+export const comparisonApi = {
+  list: () => request<ComparisonRow[]>("/api/comparison?limit=50"),
+};
