@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -13,6 +14,33 @@ from brph.adapters.browser_agent import BrowserAgentAdapter, BrowserTask, TaskSt
 from brph.core.security import sanitize_untrusted_text, validate_marketplace_url
 from brph.core.state_machine import ProductStatus, transition_status
 from brph.db.models import ChinaProduct, MarketProduct, Supplier
+
+
+_RU_TO_ZH_CATEGORY = {
+    "майка": "背心",
+    "футболка": "T恤",
+    "шорты": "短裤",
+    "кроссовки": "跑鞋",
+    "куртка": "外套",
+    "ветровка": "风衣",
+    "рюкзак": "背包",
+    "сумка": "包",
+}
+
+
+def build_china_search_query(product: MarketProduct) -> str:
+    """Keep Latin brand/model tokens and map Russian garment words to Chinese."""
+    raw = " ".join(
+        part for part in [product.brand or "", product.model or "", product.title] if part
+    )
+    latin_tokens = re.findall(r"[A-Za-z0-9%+-]{2,}", raw)
+    zh_tokens = [
+        zh for ru, zh in _RU_TO_ZH_CATEGORY.items() if ru in raw.lower()
+    ]
+    tokens = list(dict.fromkeys([*latin_tokens[:4], *zh_tokens[:2]]))
+    if tokens:
+        return " ".join(tokens)
+    return sanitize_untrusted_text(product.title, max_length=120)
 
 
 class ChinaFinder:
@@ -38,9 +66,7 @@ class ChinaFinder:
 
         all_offers: list[ChinaProduct] = []
         last_session: str | None = None
-        query = " ".join(
-            part for part in [product.brand or "", product.model or "", product.title] if part
-        ).strip()
+        query = build_china_search_query(product)
 
         for platform in platforms:
             task = BrowserTask(

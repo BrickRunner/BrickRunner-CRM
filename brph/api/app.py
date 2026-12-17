@@ -36,6 +36,7 @@ from brph.db.models import (
     ChinaProduct,
     HunterJob,
     ListingDraft,
+    MarketListing,
     MarketProduct,
     Supplier,
 )
@@ -457,6 +458,14 @@ async def get_comparison_table(
     )
     rows: list[ComparisonRowResponse] = []
     for p in products:
+        listing = await db.scalar(
+            select(MarketListing).where(MarketListing.market_product_id == p.id)
+        )
+        avito_img = (
+            listing.images[0]
+            if (listing and isinstance(listing.images, list) and listing.images)
+            else None
+        )
         offers = list(
             await db.scalars(
                 select(ChinaProduct)
@@ -466,6 +475,11 @@ async def get_comparison_table(
         )
         real_offers = [o for o in offers if o.price >= Decimal("10.00")]
         best = real_offers[0] if real_offers else (offers[0] if offers else None)
+        china_img = (
+            best.images[0]
+            if (best and isinstance(best.images, list) and best.images)
+            else None
+        )
 
         china_cost = None
         gross_spread = None
@@ -488,11 +502,13 @@ async def get_comparison_table(
                 category=p.category,
                 status=p.status,
                 avito_url=p.source_url,
+                avito_image=avito_img,
                 russia_price_rub=p.reference_price,
                 china_offer_id=best.id if best else None,
                 china_platform=best.platform if best else None,
                 china_title=best.title if best else None,
                 china_url=best.source_url if best else None,
+                china_image=china_img,
                 china_price_cny=best.price if best else None,
                 china_offers_count=len(offers),
                 china_cost_rub=china_cost,
@@ -502,3 +518,16 @@ async def get_comparison_table(
             )
         )
     return rows
+
+
+@app.delete("/api/products/{product_id}")
+async def delete_product(
+    product_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+) -> dict[str, bool]:
+    product = await db.get(MarketProduct, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    await db.delete(product)
+    await db.commit()
+    return {"deleted": True}

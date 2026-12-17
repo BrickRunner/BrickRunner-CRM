@@ -191,6 +191,18 @@ export function App() {
     }
   };
 
+  const handleDeleteProduct = async (productId: string) => {
+    setBusy(true);
+    try {
+      await comparisonApi.removeProduct(productId);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось удалить товар");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDryRunPublish = async (productId: string) => {
     setBusy(true);
     try {
@@ -399,20 +411,31 @@ export function App() {
                             className="hover:bg-[var(--surface-alt)]/60"
                           >
                             <td className="max-w-xs px-4 py-3 align-top">
-                              <div className="font-semibold text-[var(--fg)]">
-                                {row.title}
-                              </div>
-                              <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--muted)]">
-                                <span>{CATEGORY_LABELS[row.category]}</span>
-                                <span>·</span>
-                                <a
-                                  href={row.avito_url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="font-medium text-[var(--accent)] underline-offset-2 hover:underline"
-                                >
-                                  Открыть Avito ↗
-                                </a>
+                              <div className="flex items-start gap-2.5">
+                                {row.avito_image && (
+                                  <img
+                                    src={row.avito_image}
+                                    alt={row.title}
+                                    className="h-12 w-12 shrink-0 border border-[var(--border)] object-cover"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-[var(--fg)]">
+                                    {row.title}
+                                  </div>
+                                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--muted)]">
+                                    <span>{CATEGORY_LABELS[row.category]}</span>
+                                    <span>·</span>
+                                    <a
+                                      href={row.avito_url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="font-medium text-[var(--accent)] underline-offset-2 hover:underline"
+                                    >
+                                      Открыть Avito ↗
+                                    </a>
+                                  </div>
+                                </div>
                               </div>
                             </td>
 
@@ -422,27 +445,36 @@ export function App() {
 
                             <td className="max-w-xs px-4 py-3 align-top">
                               {row.china_url ? (
-                                <>
-                                  <div className="line-clamp-2 text-[var(--fg)]">
-                                    {row.china_title}
+                                <div className="flex items-start gap-2.5">
+                                  {row.china_image && (
+                                    <img
+                                      src={row.china_image}
+                                      alt={row.china_title || "Китай"}
+                                      className="h-12 w-12 shrink-0 border border-[var(--border)] object-cover"
+                                    />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="line-clamp-2 text-[var(--fg)]">
+                                      {row.china_title}
+                                    </div>
+                                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--muted)]">
+                                      <span className="font-semibold uppercase">
+                                        {row.china_platform}
+                                      </span>
+                                      <span>·</span>
+                                      <span>офферов: {row.china_offers_count}</span>
+                                      <span>·</span>
+                                      <a
+                                        href={row.china_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="font-medium text-[var(--accent)] underline-offset-2 hover:underline"
+                                      >
+                                        Открыть лот ↗
+                                      </a>
+                                    </div>
                                   </div>
-                                  <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--muted)]">
-                                    <span className="uppercase font-semibold">
-                                      {row.china_platform}
-                                    </span>
-                                    <span>·</span>
-                                    <span>офферов: {row.china_offers_count}</span>
-                                    <span>·</span>
-                                    <a
-                                      href={row.china_url}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="font-medium text-[var(--accent)] underline-offset-2 hover:underline"
-                                    >
-                                      Открыть лот ↗
-                                    </a>
-                                  </div>
-                                </>
+                                </div>
                               ) : (
                                 <span className="text-[var(--muted)]">
                                   Не искали
@@ -481,18 +513,31 @@ export function App() {
                             </td>
 
                             <td className="px-4 py-3 text-right align-top">
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  void handleAnalyzeProduct(row.product_id)
-                                }
-                                className="border border-[var(--fg)] bg-[var(--fg)] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90 disabled:opacity-40"
-                              >
-                                {row.china_offers_count > 0
-                                  ? "Пересчитать"
-                                  : "Найти в Китае"}
-                              </button>
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void handleAnalyzeProduct(row.product_id)
+                                  }
+                                  className="border border-[var(--fg)] bg-[var(--fg)] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-90 disabled:opacity-40"
+                                >
+                                  {row.china_offers_count > 0
+                                    ? "Пересчитать"
+                                    : "Найти в Китае"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  title="Удалить позицию"
+                                  onClick={() =>
+                                    void handleDeleteProduct(row.product_id)
+                                  }
+                                  className="border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[11px] font-semibold text-[var(--muted)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                                >
+                                  ×
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );

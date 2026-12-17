@@ -74,7 +74,7 @@ class MarketScanner:
             return TaskStatus.COMPLETED, [], res.session_id
 
         saved = await self.ingest_observations(
-            db, category=category, raw_items=raw_items
+            db, category=category, raw_items=raw_items, keywords=keywords
         )
         return TaskStatus.COMPLETED, saved, res.session_id
 
@@ -84,15 +84,29 @@ class MarketScanner:
         *,
         category: ProductCategory,
         raw_items: list[dict[str, Any]],
+        keywords: list[str] | None = None,
     ) -> list[MarketProduct]:
         """Validate, normalize, deduplicate, and store observed Avito items."""
         saved_products: list[MarketProduct] = []
+        kw_tokens = [
+            tok.lower()
+            for kw in (keywords or [])
+            for tok in re.split(r"\s+", kw.strip())
+            if len(tok) >= 3
+        ]
 
         for item in raw_items:
             url = validate_marketplace_url(str(item.get("source_url", "")))
             title = sanitize_untrusted_text(str(item.get("title", "")), max_length=500)
             if not title:
                 continue
+
+            if kw_tokens:
+                title_low = title.lower()
+                # Require at least half of significant keyword tokens (min 1) to match title
+                matched = sum(1 for tok in kw_tokens if tok in title_low)
+                if matched < max(1, len(kw_tokens) // 2):
+                    continue
 
             price = Decimal(str(item.get("price", "0")))
             if price <= 0:

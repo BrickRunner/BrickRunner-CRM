@@ -193,11 +193,13 @@ export interface ComparisonRow {
   category: ProductCategory;
   status: string;
   avito_url: string;
+  avito_image: string | null;
   russia_price_rub: string | null;
   china_offer_id: string | null;
   china_platform: string | null;
   china_title: string | null;
   china_url: string | null;
+  china_image: string | null;
   china_price_cny: string | null;
   china_offers_count: number;
   china_cost_rub: string | null;
@@ -208,4 +210,8 @@ export interface ComparisonRow {
 
 export const comparisonApi = {
   list: () => request<ComparisonRow[]>("/api/comparison?limit=50"),
+  removeProduct: (productId: string) =>
+    request<{ deleted: boolean }>(`/api/products/${productId}`, {
+      method: "DELETE",
+    }),
 };

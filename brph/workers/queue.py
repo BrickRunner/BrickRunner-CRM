@@ -163,10 +163,12 @@ async def _run_job_async(job_id: str) -> str:
                     cat_val = str(
                         job.config.get("input", {}).get("category", "shoes")
                     )
+                    kws = job.config.get("input", {}).get("keywords") or []
                     await MarketScanner(adapter).ingest_observations(
                         db,
                         category=ProductCategory(cat_val),
                         raw_items=result.result["items"],
+                        keywords=[str(k) for k in kws],
                     )
 
                 return result.status.value
