@@ -134,3 +134,29 @@ class ProfitEngine:
                 }
             )
         return scenarios
+
+
+    @classmethod
+    def calculate_brickrunner_china_formula(
+        cls,
+        *,
+        price_cny: Decimal,
+        target_selling_price_rub: Decimal,
+        marketplace_fee_percent: Decimal = Decimal("5.00"),
+        tax_percent: Decimal = Decimal("6.00"),
+        return_reserve_percent: Decimal = Decimal("2.00"),
+        min_margin_percent: Decimal = Decimal("25.00"),
+    ) -> CostBreakdown:
+        """BrickRunner formula: total_cost = 13 * price_cny + 4 * price_cny + 20 RUB."""
+        logistics_rub = _q2(price_cny * Decimal("4") + Decimal("20"))
+        inputs = CostInputs(
+            price_cny=price_cny,
+            exchange_rate=Decimal("13.0000"),
+            target_selling_price_rub=target_selling_price_rub,
+            china_logistics_rub=Decimal("0"),
+            international_logistics_rub=logistics_rub,
+            marketplace_fee_percent=marketplace_fee_percent,
+            tax_percent=tax_percent,
+            return_reserve_percent=return_reserve_percent,
+        )
+        return cls.calculate(inputs, min_margin_percent=min_margin_percent)

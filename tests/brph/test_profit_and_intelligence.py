@@ -128,3 +128,13 @@ def test_compliance_engine_blocks_unknown_and_fail() -> None:
         fulfillment_possible=True,
     )
     assert overall_pass == ComplianceStatus.PASS
+
+
+def test_brickrunner_china_cost_formula() -> None:
+    res = ProfitEngine.calculate_brickrunner_china_formula(
+        price_cny=Decimal("100.00"),
+        target_selling_price_rub=Decimal("3000.00"),
+    )
+    # 13 * 100 + 4 * 100 + 20 = 1720.00
+    assert res.purchase_cost_rub == Decimal("1300.00")
+    assert res.total_cost_rub == Decimal("1720.00")

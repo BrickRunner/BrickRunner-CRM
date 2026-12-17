@@ -74,12 +74,12 @@ export function App() {
   const [target, setTarget] = useState<"avito" | "1688" | "taobao">("avito");
   const [priority, setPriority] = useState(20);
 
-  // Economics simulator state
-  const [priceCny, setPriceCny] = useState(260);
-  const [exchangeRate, setExchangeRate] = useState(13.5);
-  const [sellingPrice, setSellingPrice] = useState(9500);
-  const [chinaLogistics, setChinaLogistics] = useState(400);
-  const [intlLogistics, setIntlLogistics] = useState(1200);
+  // Economics simulator state (BrickRunner default: 13*price + 4*price + 20)
+  const [priceCny, setPriceCny] = useState(100);
+  const [exchangeRate, setExchangeRate] = useState(13);
+  const [sellingPrice, setSellingPrice] = useState(3000);
+  const [chinaLogistics, setChinaLogistics] = useState(0);
+  const [intlLogistics, setIntlLogistics] = useState(420);
   const [econResult, setEconResult] = useState<EconomicsSimulateResult | null>(
     null
   );
@@ -194,6 +194,23 @@ export function App() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка публикации");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAnalyzeProduct = async (productId: string) => {
+    setBusy(true);
+    try {
+      const res = await extendedApi.analyzeProduct(productId);
+      if (res.status === "NEEDS_HUMAN_INTERVENTION") {
+        setError(res.message || "1688/Taobao требует вход в браузере Aside.");
+      } else {
+        setError(null);
+      }
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ошибка анализа товара");
     } finally {
       setBusy(false);
     }
@@ -558,6 +575,14 @@ export function App() {
                       <span className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-xs">
                         {p.status}
                       </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleAnalyzeProduct(p.id)}
+                        className="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        Китай + Анализ
+                      </button>
                     </div>
                   </div>
                 ))}

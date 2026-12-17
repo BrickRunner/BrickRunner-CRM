@@ -165,6 +165,14 @@ export const extendedApi = {
       `/api/products/${productId}/publish?dry_run=true`,
       { method: "POST" }
     ),
+  analyzeProduct: (productId: string) =>
+    request<{
+      status: string;
+      message?: string;
+      offers_found: number;
+      best_offer_cny?: string;
+      evaluation?: Record<string, string>;
+    }>(`/api/products/${productId}/analyze`, { method: "POST" }),
   simulateEconomics: (payload: {
     price_cny: number;
     exchange_rate: number;

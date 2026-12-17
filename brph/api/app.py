@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException
@@ -374,3 +375,64 @@ async def get_analytics(db: AsyncSession = Depends(get_db_session)) -> dict[str,
     from brph.services.analytics import AnalyticsEngine
 
     return await AnalyticsEngine.summarize(db)
+
+
+@app.post("/api/products/{product_id}/analyze")
+async def analyze_product_full_workflow(
+    product_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+) -> dict[str, object]:
+    """Run ChinaFinder (1688/Taobao) + Vision + Supplier + BrickRunner cost formula."""
+    from brph.agents.china_finder import ChinaFinder
+    from brph.adapters.browser_agent import AsideREPLAdapter, TaskStatus
+    from brph.services.pipeline import ProductOrchestrator
+
+    if is_emergency_stopped():
+        raise HTTPException(status_code=409, detail="Emergency stop is active")
+
+    product = await db.get(MarketProduct, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+
+    settings = BRPHSettings.from_env()
+    adapter = AsideREPLAdapter(
+        settings.aside_cli,
+        emergency_stop_checker=is_emergency_stopped,
+    )
+    status, offers, _ = await ChinaFinder(adapter).find_for_product(
+        db, product, platforms=("1688", "taobao")
+    )
+    if status == TaskStatus.NEEDS_HUMAN_INTERVENTION:
+        return {
+            "status": TaskStatus.NEEDS_HUMAN_INTERVENTION.value,
+            "message": "1688/Taobao требует вход или капчу в браузере Aside. Авторизуйся и повтори.",
+            "offers_found": len(offers),
+        }
+    if not offers:
+        return {
+            "status": status.value,
+            "message": "Предложения в Китае не найдены",
+            "offers_found": 0,
+        }
+
+    best_offer = min(offers, key=lambda o: o.price)
+    supplier = (
+        await db.get(Supplier, best_offer.supplier_id)
+        if best_offer.supplier_id
+        else None
+    )
+    eval_res = await ProductOrchestrator.evaluate_candidate(
+        db,
+        product,
+        best_offer,
+        exchange_rate_cny_rub=Decimal("13.00"),
+        target_selling_price_rub=product.reference_price or Decimal("3000.00"),
+        supplier=supplier,
+    )
+    return {
+        "status": "completed",
+        "offers_found": len(offers),
+        "best_offer_cny": str(best_offer.price),
+        "best_offer_url": best_offer.source_url,
+        "evaluation": eval_res,
+    }

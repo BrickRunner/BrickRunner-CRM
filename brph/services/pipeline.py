@@ -88,23 +88,27 @@ class ProductOrchestrator:
             ).value
             await db.commit()
 
-        # 3. Profit Engine
+        # 3. Profit Engine (BrickRunner formula: 13 * price + 4 * price + 20)
         now = datetime.now(timezone.utc)
+        locked_rate = Decimal("13.0000")
         db.add(
             ExchangeRate(
                 base_currency="CNY",
                 quote_currency="RUB",
-                rate=exchange_rate_cny_rub,
-                source="brph_locked",
+                rate=locked_rate,
+                source="brph_brickrunner_formula",
                 observed_at=now,
             )
         )
+        formula_logistics = (china_offer.price * Decimal("4") + Decimal("20")).quantize(
+            Decimal("0.01")
+        )
         cost_inputs = CostInputs(
             price_cny=china_offer.price,
-            exchange_rate=exchange_rate_cny_rub,
+            exchange_rate=locked_rate,
             target_selling_price_rub=target_selling_price_rub,
-            china_logistics_rub=china_logistics_rub,
-            international_logistics_rub=international_logistics_rub,
+            china_logistics_rub=Decimal("0.00"),
+            international_logistics_rub=formula_logistics,
         )
         breakdown = ProfitEngine.calculate(
             cost_inputs, min_margin_percent=rule.min_margin_percent
@@ -113,9 +117,9 @@ class ProductOrchestrator:
             china_product_id=china_offer.id,
             purchase_price=china_offer.price,
             currency="CNY",
-            exchange_rate=exchange_rate_cny_rub,
+            exchange_rate=locked_rate,
             exchange_rate_timestamp=now,
-            logistics=china_logistics_rub + international_logistics_rub,
+            logistics=formula_logistics,
             customs=Decimal("0.00"),
             fees=breakdown.marketplace_fees_rub,
             taxes=breakdown.taxes_rub,

@@ -386,6 +386,50 @@ class AsideREPLAdapter(BrowserAgentAdapter):
             "console.log(JSON.stringify(data));"
         )
 
+    @staticmethod
+    def build_china_search_js(search_url: str, platform: str, max_results: int = 15) -> str:
+        safe_url_json = json.dumps(search_url)
+        safe_platform = json.dumps(platform)
+        return (
+            f"const page = await openTab({safe_url_json});\n"
+            "await page.waitForTimeout(3500);\n"
+            "const data = await page.evaluate(({ limit, platform }) => {\n"
+            "  const bodyText = (document.body?.innerText || '').slice(0, 1500);\n"
+            "  const title = document.title || '';\n"
+            "  if (/login|signin|captcha|verify|punish|baxia|请登录|验证|安全验证/i.test(bodyText + ' ' + title + ' ' + location.href)) {\n"
+            "    return { intervention: title || (platform + ' login/captcha required'), offers: [] };\n"
+            "  }\n"
+            "  const links = Array.from(document.querySelectorAll('a[href*=\"detail.1688.com/offer/\"], a[href*=\"item.taobao.com/item.htm\"], a[href*=\"detail.tmall.com/item.htm\"]'));\n"
+            "  const seen = new Set();\n"
+            "  const offers = [];\n"
+            "  for (const a of links) {\n"
+            "    const href = a.href;\n"
+            "    if (!href || seen.has(href)) continue;\n"
+            "    seen.add(href);\n"
+            "    const card = a.closest('div, li') || a;\n"
+            "    const text = (card.innerText || a.innerText || '').replace(/\\s+/g, ' ').trim();\n"
+            "    const priceMatch = text.match(/(?:¥|￥)\\s*([0-9]+(?:\\.[0-9]+)?)/);\n"
+            "    const price = priceMatch ? priceMatch[1] : '0';\n"
+            "    const imgEl = card.querySelector('img');\n"
+            "    if (text && Number(price) > 0) {\n"
+            "      offers.push({\n"
+            "        title: text.slice(0, 180),\n"
+            "        price,\n"
+            "        currency: 'CNY',\n"
+            "        moq: 1,\n"
+            "        source_url: href,\n"
+            "        images: imgEl?.src ? [imgEl.src] : [],\n"
+            "        supplier_name: platform + ' seller',\n"
+            "        supplier_url: href\n"
+            "      });\n"
+            "    }\n"
+            "    if (offers.length >= limit) break;\n"
+            "  }\n"
+            "  return { page_title: title, offers };\n"
+            f"}}, {{ limit: {int(max_results)}, platform: {safe_platform} }});\n"
+            "console.log(JSON.stringify(data));"
+        )
+
     def build_repl_command(self, js_code: str, title: str = "BRPH Browser Task") -> list[str]:
         cmd = [self.config.binary, "repl", "--agent", "antigravity", "--title", title]
         if self.config.profile:
@@ -420,7 +464,12 @@ class AsideREPLAdapter(BrowserAgentAdapter):
         assert_not_emergency_stopped(bool(self._emergency_stop_checker()))
         search_url = self.build_search_url(task)
         max_results = int(task.input.get("max_results", 20))
-        js_code = self.build_avito_search_js(search_url, max_results=max_results)
+        if task.target in {"1688", "taobao"}:
+            js_code = self.build_china_search_js(
+                search_url, task.target, max_results=max_results
+            )
+        else:
+            js_code = self.build_avito_search_js(search_url, max_results=max_results)
         argv = self.build_repl_command(js_code, title=f"BRPH {task.target} {task.action}")
 
         try:
