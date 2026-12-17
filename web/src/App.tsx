@@ -474,6 +474,49 @@ export function App() {
                 </div>
               </form>
             </section>
+
+            {products.length > 0 && (
+              <section className="rounded-xl border border-zinc-800/80 bg-zinc-900/50 p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="text-base font-semibold">
+                    Последние найденные товары ({products.length})
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setTab("discovery")}
+                    className="text-xs font-medium text-emerald-400 hover:underline"
+                  >
+                    Открыть все в Discovery →
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  {products.slice(0, 6).map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3 text-sm"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">{p.title}</div>
+                        <div className="text-xs text-zinc-400">
+                          {CATEGORY_LABELS[p.category]} ·{" "}
+                          <a
+                            href={p.source_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-emerald-400 hover:underline"
+                          >
+                            Открыть на Avito
+                          </a>
+                        </div>
+                      </div>
+                      <span className="font-mono text-sm font-semibold text-emerald-300">
+                        {p.reference_price ? `${p.reference_price} ₽` : "—"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
           </>
         )}
 
