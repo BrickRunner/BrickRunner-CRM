@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 import re
 from typing import Any
 
-from sqlalchemy import select
+import httpx
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from brph.adapters.browser_agent import BrowserAgentAdapter, BrowserTask, TaskStatus
@@ -17,7 +19,7 @@ from brph.core.security import (
     validate_marketplace_url,
 )
 from brph.core.state_machine import ProductStatus, transition_status
-from brph.db.models import ChinaProduct, MarketProduct, Supplier
+from brph.db.models import ChinaProduct, MarketListing, MarketProduct, Supplier
 
 
 _RU_TO_ZH_CATEGORY = {
@@ -53,14 +55,41 @@ class ChinaFinder:
     def __init__(self, adapter: BrowserAgentAdapter) -> None:
         self.adapter = adapter
 
+    @staticmethod
+    async def _download_product_image(
+        db: AsyncSession, product: MarketProduct
+    ) -> str | None:
+        """Download primary Avito image into ./temp for Aside REPL image search."""
+        listing = await db.scalar(
+            select(MarketListing).where(MarketListing.market_product_id == product.id)
+        )
+        if not listing or not isinstance(listing.images, list) or not listing.images:
+            return None
+        try:
+            img_url = validate_marketplace_url(str(listing.images[0]))
+            temp_dir = Path("temp")
+            temp_dir.mkdir(parents=True, exist_ok=True)
+            rel_path = f"temp/brph_img_{product.id}.jpg"
+            async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+                resp = await client.get(img_url)
+                resp.raise_for_status()
+                ctype = resp.headers.get("content-type", "")
+                if not ctype.startswith("image/") or len(resp.content) > 5 * 1024 * 1024:
+                    return None
+                Path(rel_path).write_bytes(resp.content)
+            return rel_path
+        except Exception:
+            return None
+
     async def find_for_product(
         self,
         db: AsyncSession,
         product: MarketProduct,
         *,
         platforms: tuple[str, ...] = ("1688", "taobao"),
+        clear_existing: bool = False,
     ) -> tuple[TaskStatus, list[ChinaProduct], str | None]:
-        """Search Chinese marketplaces for matching supplier offers."""
+        """Search Chinese marketplaces (image-first, text fallback) and persist offers."""
         current = ProductStatus(product.status)
         if current == ProductStatus.DUPLICATE_CHECKED:
             product.status = transition_status(
@@ -68,32 +97,46 @@ class ChinaFinder:
             ).value
             await db.commit()
 
+        if clear_existing:
+            await db.execute(
+                delete(ChinaProduct).where(ChinaProduct.market_product_id == product.id)
+            )
+            await db.commit()
+
+        image_path = await self._download_product_image(db, product)
         all_offers: list[ChinaProduct] = []
         last_session: str | None = None
         query = build_china_search_query(product)
 
-        for platform in platforms:
-            task = BrowserTask(
-                agent="china_finder",
-                target=platform,
-                action="search_suppliers",
-                input={
+        try:
+            for platform in platforms:
+                task_input: dict[str, Any] = {
                     "query": sanitize_untrusted_text(query, max_length=200),
                     "category": product.category,
-                },
-            )
-            res = await self.adapter.run_task(task)
-            if res.session_id:
-                last_session = res.session_id
-            if res.status != TaskStatus.COMPLETED:
-                return res.status, all_offers, last_session
-
-            raw_offers = res.result.get("offers", [])
-            if isinstance(raw_offers, list):
-                saved = await self.ingest_offers(
-                    db, product=product, platform=platform, raw_offers=raw_offers
+                }
+                if image_path:
+                    task_input["image_path"] = image_path
+                task = BrowserTask(
+                    agent="china_finder",
+                    target=platform,
+                    action="search_suppliers",
+                    input=task_input,
                 )
-                all_offers.extend(saved)
+                res = await self.adapter.run_task(task)
+                if res.session_id:
+                    last_session = res.session_id
+                if res.status != TaskStatus.COMPLETED:
+                    return res.status, all_offers, last_session
+
+                raw_offers = res.result.get("offers", [])
+                if isinstance(raw_offers, list):
+                    saved = await self.ingest_offers(
+                        db, product=product, platform=platform, raw_offers=raw_offers
+                    )
+                    all_offers.extend(saved)
+        finally:
+            if image_path:
+                Path(image_path).unlink(missing_ok=True)
 
         if all_offers and ProductStatus(product.status) == ProductStatus.SUPPLIER_SEARCH:
             product.status = transition_status(

@@ -387,18 +387,15 @@ class AsideREPLAdapter(BrowserAgentAdapter):
         )
 
     @staticmethod
-    def build_china_search_js(search_url: str, platform: str, max_results: int = 15) -> str:
-        safe_url_json = json.dumps(search_url)
+    def _china_extract_js(platform: str, max_results: int) -> str:
         safe_platform = json.dumps(platform)
         return (
-            f"const page = await openTab({safe_url_json});\n"
-            "await page.waitForTimeout(3500);\n"
-            "const data = await page.evaluate(({ limit, platform }) => {\n"
             "  const bodyText = (document.body?.innerText || '').slice(0, 1500);\n"
             "  const title = document.title || '';\n"
-            "  if (/login|signin|captcha|verify|punish|baxia|请登录|验证|安全验证/i.test(bodyText + ' ' + title + ' ' + location.href)) {\n"
+            "  if (/login|signin|captcha|verify|punish|baxia|请登录|验证|安全验证|身份验证/i.test(bodyText + ' ' + title + ' ' + location.href)) {\n"
             "    return { intervention: title || (platform + ' login/captcha required'), offers: [] };\n"
             "  }\n"
+            "  const stopRe = /袜子|鞋带|包装袋|补差价|运费险|定金|商机组货/;\n"
             "  const links = Array.from(document.querySelectorAll('a[href*=\"detail.1688.com/offer/\"], a[href*=\"item.taobao.com/item.htm\"], a[href*=\"detail.tmall.com/item.htm\"]'));\n"
             "  const seen = new Set();\n"
             "  const offers = [];\n"
@@ -406,19 +403,22 @@ class AsideREPLAdapter(BrowserAgentAdapter):
             "    const href = a.href;\n"
             "    if (!href || seen.has(href)) continue;\n"
             "    seen.add(href);\n"
-            "    const card = a.closest('div, li') || a;\n"
+            "    const card = a.closest('div[class*=\"Card\"], div[class*=\"card\"], div[class*=\"item\"], li, div') || a;\n"
             "    const text = (card.innerText || a.innerText || '').replace(/\\s+/g, ' ').trim();\n"
+            "    if (!text || stopRe.test(text)) continue;\n"
             "    const priceMatch = text.match(/(?:¥|￥)\\s*([0-9]+(?:\\s*\\.\\s*[0-9]+)?)/);\n"
             "    const price = priceMatch ? priceMatch[1].replace(/\\s+/g, '') : '0';\n"
             "    const imgEl = card.querySelector('img');\n"
-            "    if (text && Number(price) > 0) {\n"
+            "    let imgSrc = imgEl ? (imgEl.getAttribute('src') || imgEl.getAttribute('data-src') || imgEl.getAttribute('data-lazy-src') || '') : '';\n"
+            "    if (imgSrc.startsWith('//')) imgSrc = 'https:' + imgSrc;\n"
+            "    if (Number(price) >= 10) {\n"
             "      offers.push({\n"
             "        title: text.slice(0, 180),\n"
             "        price,\n"
             "        currency: 'CNY',\n"
             "        moq: 1,\n"
             "        source_url: href,\n"
-            "        images: imgEl?.src ? [imgEl.src] : [],\n"
+            "        images: imgSrc.startsWith('http') ? [imgSrc] : [],\n"
             "        supplier_name: platform + ' seller',\n"
             "        supplier_url: href\n"
             "      });\n"
@@ -427,7 +427,69 @@ class AsideREPLAdapter(BrowserAgentAdapter):
             "  }\n"
             "  return { page_title: title, offers };\n"
             f"}}, {{ limit: {int(max_results)}, platform: {safe_platform} }});\n"
-            "console.log(JSON.stringify(data));"
+        )
+
+    @classmethod
+    def build_china_search_js(cls, search_url: str, platform: str, max_results: int = 15) -> str:
+        safe_url_json = json.dumps(search_url)
+        return (
+            f"const page = await openTab({safe_url_json});\n"
+            "await page.waitForTimeout(3500);\n"
+            "const data = await page.evaluate(({ limit, platform }) => {\n"
+            + cls._china_extract_js(platform, max_results)
+            + "console.log(JSON.stringify(data));"
+        )
+
+    @classmethod
+    def build_china_image_search_js(
+        cls,
+        image_path: str,
+        fallback_url: str,
+        platform: str,
+        max_results: int = 15,
+    ) -> str:
+        safe_img = json.dumps(image_path)
+        safe_fallback = json.dumps(fallback_url)
+        if platform == "taobao":
+            home_url = json.dumps("https://www.taobao.com/")
+            input_sel = json.dumps("input#image-search-custom-file-input")
+        else:
+            home_url = json.dumps("https://www.1688.com/")
+            input_sel = json.dumps("input.beacon-upload-input")
+        return (
+            f"let page = await openTab({home_url});\n"
+            "await page.waitForTimeout(2500);\n"
+            "const beforeTabs = new Set((await listBrowserTabs()).map(t => t.targetId));\n"
+            "let uploaded = false;\n"
+            "try {\n"
+            f"  await page.locator({input_sel}).setInputFiles({safe_img});\n"
+            "  uploaded = true;\n"
+            "  await page.waitForTimeout(5500);\n"
+            "} catch (e) {\n"
+            "  uploaded = false;\n"
+            "}\n"
+            "if (uploaded) {\n"
+            "  const afterTabs = await listBrowserTabs();\n"
+            "  const newTab = afterTabs.find(t => !beforeTabs.has(t.targetId) && (t.url.includes('search') || t.url.includes('localImgKey') || t.url.includes('imageSearch')));\n"
+            "  if (newTab && newTab.url) {\n"
+            "    page = await openTab(newTab.url);\n"
+            "    await page.waitForTimeout(3500);\n"
+            "  }\n"
+            "} else {\n"
+            f"  page = await openTab({safe_fallback});\n"
+            "  await page.waitForTimeout(3500);\n"
+            "}\n"
+            "const data = await page.evaluate(({ limit, platform }) => {\n"
+            + cls._china_extract_js(platform, max_results)
+            + "if (!data.offers || data.offers.length === 0) {\n"
+            f"  page = await openTab({safe_fallback});\n"
+            "  await page.waitForTimeout(3500);\n"
+            "  const fbData = await page.evaluate(({ limit, platform }) => {\n"
+            + cls._china_extract_js(platform, max_results)
+            + "  console.log(JSON.stringify(fbData));\n"
+            "} else {\n"
+            "  console.log(JSON.stringify(data));\n"
+            "}"
         )
 
     def build_repl_command(self, js_code: str, title: str = "BRPH Browser Task") -> list[str]:
@@ -464,7 +526,15 @@ class AsideREPLAdapter(BrowserAgentAdapter):
         assert_not_emergency_stopped(bool(self._emergency_stop_checker()))
         search_url = self.build_search_url(task)
         max_results = int(task.input.get("max_results", 20))
-        if task.target in {"1688", "taobao"}:
+        image_path = task.input.get("image_path")
+        if task.target in {"1688", "taobao"} and isinstance(image_path, str) and image_path.strip():
+            js_code = self.build_china_image_search_js(
+                image_path.strip(),
+                search_url,
+                task.target,
+                max_results=max_results,
+            )
+        elif task.target in {"1688", "taobao"}:
             js_code = self.build_china_search_js(
                 search_url, task.target, max_results=max_results
             )
