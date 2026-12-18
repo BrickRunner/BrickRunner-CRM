@@ -465,25 +465,25 @@ class AsideREPLAdapter(BrowserAgentAdapter):
                 "const beforeMap = new Map((await listBrowserTabs()).map(t => [t.targetId, t.url]));\n"
                 f"await page.locator({input_sel}).waitFor({{ state: 'attached', timeout: 10000 }});\n"
                 f"await page.locator({input_sel}).setInputFiles({safe_img});\n"
-                "let searchUrl = null;\n"
+                "let foundTab = null;\n"
                 "for (let i = 0; i < 30; i++) {\n"
                 "  await page.waitForTimeout(500);\n"
                 "  const tabs = await listBrowserTabs();\n"
                 "  const found = tabs.find(t => t.url && t.url.includes('s.taobao.com/search') && (beforeMap.get(t.targetId) !== t.url));\n"
-                "  if (found) { searchUrl = found.url; break; }\n"
-                "  if (page.url().includes('s.taobao.com/search')) { searchUrl = page.url(); break; }\n"
+                "  if (found) { foundTab = found; break; }\n"
+                "  if (page.url().includes('s.taobao.com/search')) { foundTab = { targetId: null, url: page.url() }; break; }\n"
                 "}\n"
-                "if (!searchUrl) {\n"
+                "if (!foundTab) {\n"
                 "  const tabsNow = await listBrowserTabs();\n"
-                "  const verifyTab = tabsNow.find(t => t.url && /identity_verify|login|punish|baxia/i.test(t.url));\n"
+                "  const verifyTab = tabsNow.find(t => !beforeMap.has(t.targetId) && t.url && /identity_verify|login|punish|baxia/i.test(t.url));\n"
                 "  if (verifyTab) {\n"
                 "    console.log(JSON.stringify({ intervention: 'Taobao identity_verify / captcha tab open in Aside browser', offers: [] }));\n"
                 "  } else {\n"
                 "    console.log(JSON.stringify({ page_title: 'Taobao search tab not opened', offers: [] }));\n"
                 "  }\n"
                 "} else {\n"
-                "  if (!page.url().includes('s.taobao.com/search')) {\n"
-                "    page = await openTab(searchUrl);\n"
+                "  if (foundTab.targetId) {\n"
+                "    page = await attachBrowserTab(foundTab.targetId);\n"
                 "  }\n"
                 "  await page.waitForTimeout(4500);\n"
                 "  await page.evaluate(() => window.scrollBy(0, 900));\n"
@@ -496,7 +496,7 @@ class AsideREPLAdapter(BrowserAgentAdapter):
 
         # 1688 direct image-search page
         img_search_url = json.dumps(
-            "https://air.1688.com/kapp/1688-global/sales/search?tab=imageSearch&charset=utf8"
+            "https://air.1688.com/kapp/1688-search/pc-image-search/?tab=imageSearch"
         )
         input_sel = json.dumps("input.beacon-upload-input")
         return (
