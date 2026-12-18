@@ -176,6 +176,10 @@ class ComparisonRowResponse(BaseModel):
     china_image: str | None = None
     china_price_cny: Decimal | None
     china_offers_count: int
+    best_1688_price_cny: Decimal | None = None
+    best_1688_url: str | None = None
+    best_taobao_price_cny: Decimal | None = None
+    best_taobao_url: str | None = None
     china_cost_rub: Decimal | None
     gross_spread_rub: Decimal | None
     net_profit_rub: Decimal | None

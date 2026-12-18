@@ -202,6 +202,10 @@ export interface ComparisonRow {
   china_image: string | null;
   china_price_cny: string | null;
   china_offers_count: number;
+  best_1688_price_cny: string | null;
+  best_1688_url: string | null;
+  best_taobao_price_cny: string | null;
+  best_taobao_url: string | null;
   china_cost_rub: string | null;
   gross_spread_rub: string | null;
   net_profit_rub: string | null;

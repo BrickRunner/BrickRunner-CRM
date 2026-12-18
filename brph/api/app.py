@@ -475,6 +475,14 @@ async def get_comparison_table(
         )
         real_offers = [o for o in offers if o.price >= Decimal("10.00")]
         best = real_offers[0] if real_offers else (offers[0] if offers else None)
+        offers_1688 = [o for o in real_offers if o.platform == "1688"] or [
+            o for o in offers if o.platform == "1688"
+        ]
+        offers_taobao = [o for o in real_offers if o.platform == "taobao"] or [
+            o for o in offers if o.platform == "taobao"
+        ]
+        best_1688 = offers_1688[0] if offers_1688 else None
+        best_taobao = offers_taobao[0] if offers_taobao else None
         china_img = (
             best.images[0]
             if (best and isinstance(best.images, list) and best.images)
@@ -511,6 +519,10 @@ async def get_comparison_table(
                 china_image=china_img,
                 china_price_cny=best.price if best else None,
                 china_offers_count=len(offers),
+                best_1688_price_cny=best_1688.price if best_1688 else None,
+                best_1688_url=best_1688.source_url if best_1688 else None,
+                best_taobao_price_cny=best_taobao.price if best_taobao else None,
+                best_taobao_url=best_taobao.source_url if best_taobao else None,
                 china_cost_rub=china_cost,
                 gross_spread_rub=gross_spread,
                 net_profit_rub=net_profit,

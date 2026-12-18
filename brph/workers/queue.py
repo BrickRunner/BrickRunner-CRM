@@ -157,19 +157,48 @@ async def _run_job_async(job_id: str) -> str:
                     result.status == TaskStatus.COMPLETED
                     and isinstance(result.result.get("items"), list)
                 ):
+                    from decimal import Decimal
+                    from brph.agents.china_finder import ChinaFinder
                     from brph.agents.market_scanner import MarketScanner
                     from brph.config.settings import ProductCategory
+                    from brph.db.models import Supplier
+                    from brph.services.pipeline import ProductOrchestrator
 
                     cat_val = str(
                         job.config.get("input", {}).get("category", "shoes")
                     )
                     kws = job.config.get("input", {}).get("keywords") or []
-                    await MarketScanner(adapter).ingest_observations(
+                    saved_products = await MarketScanner(adapter).ingest_observations(
                         db,
                         category=ProductCategory(cat_val),
                         raw_items=result.result["items"],
                         keywords=[str(k) for k in kws],
                     )
+                    # Automatically run China image search + cost evaluation for top candidates
+                    china_finder = ChinaFinder(adapter)
+                    for prod in saved_products[:5]:
+                        c_status, offers, _ = await china_finder.find_for_product(
+                            db, prod, platforms=("1688", "taobao")
+                        )
+                        if c_status == TaskStatus.NEEDS_HUMAN_INTERVENTION:
+                            break
+                        real_offers = [o for o in offers if o.price >= Decimal("10.00")]
+                        if real_offers:
+                            best_offer = min(real_offers, key=lambda o: o.price)
+                            sup = (
+                                await db.get(Supplier, best_offer.supplier_id)
+                                if best_offer.supplier_id
+                                else None
+                            )
+                            await ProductOrchestrator.evaluate_candidate(
+                                db,
+                                prod,
+                                best_offer,
+                                exchange_rate_cny_rub=Decimal("13.00"),
+                                target_selling_price_rub=prod.reference_price
+                                or Decimal("3000.00"),
+                                supplier=sup,
+                            )
 
                 return result.status.value
         finally:

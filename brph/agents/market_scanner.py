@@ -42,6 +42,27 @@ def normalize_text_token(value: str | None) -> str:
     return re.sub(r"\s+", " ", (value or "").strip().lower())
 
 
+def _matches_keywords(title: str, keywords: list[str]) -> bool:
+    """Require all significant tokens of at least one keyword phrase to appear in title."""
+    if not keywords:
+        return True
+    title_low = title.lower()
+    for phrase in keywords:
+        tokens = [t.lower() for t in re.split(r"\s+", phrase.strip()) if len(t) >= 3]
+        if not tokens:
+            continue
+        all_hit = True
+        for tok in tokens:
+            # Allow simple Russian inflection by checking 4-char stem for Cyrillic words >= 5 chars
+            stem = tok[:4] if (len(tok) >= 5 and re.search(r"[а-яё]", tok)) else tok
+            if stem not in title_low:
+                all_hit = False
+                break
+        if all_hit:
+            return True
+    return False
+
+
 class MarketScanner:
     """Discovers and deduplicates Avito product candidates via BrowserAgentAdapter."""
 
@@ -92,12 +113,6 @@ class MarketScanner:
     ) -> list[MarketProduct]:
         """Validate, normalize, deduplicate, and store observed Avito items."""
         saved_products: list[MarketProduct] = []
-        kw_tokens = [
-            tok.lower()
-            for kw in (keywords or [])
-            for tok in re.split(r"\s+", kw.strip())
-            if len(tok) >= 3
-        ]
 
         for item in raw_items:
             url = canonicalize_marketplace_url(str(item.get("source_url", "")))
@@ -105,12 +120,8 @@ class MarketScanner:
             if not title:
                 continue
 
-            if kw_tokens:
-                title_low = title.lower()
-                # Require at least half of significant keyword tokens (min 1) to match title
-                matched = sum(1 for tok in kw_tokens if tok in title_low)
-                if matched < max(1, len(kw_tokens) // 2):
-                    continue
+            if keywords and not _matches_keywords(title, keywords):
+                continue
 
             price = Decimal(str(item.get("price", "0")))
             if price <= 0:

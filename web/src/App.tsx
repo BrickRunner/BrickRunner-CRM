@@ -444,7 +444,9 @@ export function App() {
                             </td>
 
                             <td className="max-w-xs px-4 py-3 align-top">
-                              {row.china_url ? (
+                              {row.china_url ||
+                              row.best_1688_url ||
+                              row.best_taobao_url ? (
                                 <div className="flex items-start gap-2.5">
                                   {row.china_image && (
                                     <img
@@ -453,25 +455,36 @@ export function App() {
                                       className="h-12 w-12 shrink-0 border border-[var(--border)] object-cover"
                                     />
                                   )}
-                                  <div className="min-w-0">
-                                    <div className="line-clamp-2 text-[var(--fg)]">
-                                      {row.china_title}
-                                    </div>
-                                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--muted)]">
-                                      <span className="font-semibold uppercase">
-                                        {row.china_platform}
+                                  <div className="min-w-0 space-y-1">
+                                    {row.china_title && (
+                                      <div className="line-clamp-2 text-[var(--fg)]">
+                                        {row.china_title}
+                                      </div>
+                                    )}
+                                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                      {row.best_1688_url && (
+                                        <a
+                                          href={row.best_1688_url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="border border-[var(--border)] bg-[var(--surface-alt)] px-1.5 py-0.5 font-semibold text-[var(--accent)] hover:underline"
+                                        >
+                                          1688: {row.best_1688_price_cny} ¥ ↗
+                                        </a>
+                                      )}
+                                      {row.best_taobao_url && (
+                                        <a
+                                          href={row.best_taobao_url}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="border border-[var(--border)] bg-[var(--surface-alt)] px-1.5 py-0.5 font-semibold text-[var(--accent)] hover:underline"
+                                        >
+                                          Taobao: {row.best_taobao_price_cny} ¥ ↗
+                                        </a>
+                                      )}
+                                      <span className="text-[var(--muted)]">
+                                        ({row.china_offers_count})
                                       </span>
-                                      <span>·</span>
-                                      <span>офферов: {row.china_offers_count}</span>
-                                      <span>·</span>
-                                      <a
-                                        href={row.china_url}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="font-medium text-[var(--accent)] underline-offset-2 hover:underline"
-                                      >
-                                        Открыть лот ↗
-                                      </a>
                                     </div>
                                   </div>
                                 </div>
