@@ -274,6 +274,7 @@ class PlaywrightBrowserAdapter(BrowserAgentAdapter):
             async with async_playwright() as p:
                 context = await p.chromium.launch_persistent_context(
                     user_data_dir=str(self.user_data_dir),
+                    channel="chrome",
                     headless=self.headless,
                     args=["--disable-blink-features=AutomationControlled"],
                 )
