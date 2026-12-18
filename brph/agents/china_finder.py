@@ -132,6 +132,7 @@ class ChinaFinder:
         image_path = await self._download_product_image(db, product)
         all_offers: list[ChinaProduct] = []
         last_session: str | None = None
+        saw_intervention = False
         query = build_china_search_query(product)
 
         try:
@@ -152,8 +153,10 @@ class ChinaFinder:
                 res = await self.adapter.run_task(task)
                 if res.session_id:
                     last_session = res.session_id
+                if res.status == TaskStatus.NEEDS_HUMAN_INTERVENTION:
+                    saw_intervention = True
+                    continue
                 if res.status != TaskStatus.COMPLETED:
-                    # Do not abort other platforms (e.g. keep Taobao results if 1688 needs login)
                     continue
 
                 raw_offers = res.result.get("offers", [])
@@ -171,6 +174,9 @@ class ChinaFinder:
                 ProductStatus.SUPPLIER_SEARCH, ProductStatus.SUPPLIER_FOUND
             ).value
             await db.commit()
+
+        if not all_offers and saw_intervention:
+            return TaskStatus.NEEDS_HUMAN_INTERVENTION, all_offers, last_session
 
         return TaskStatus.COMPLETED, all_offers, last_session
 
