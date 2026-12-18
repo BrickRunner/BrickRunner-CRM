@@ -496,7 +496,7 @@ class AsideREPLAdapter(BrowserAgentAdapter):
 
         # 1688 direct image-search page
         img_search_url = json.dumps(
-            "https://air.1688.com/kapp/1688-search/pc-image-search/?tab=imageSearch"
+            "https://air.1688.com/kapp/1688-global/sales/search?tab=imageSearch&charset=utf8"
         )
         input_sel = json.dumps("input.beacon-upload-input")
         return (
