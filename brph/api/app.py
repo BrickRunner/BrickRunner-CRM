@@ -410,7 +410,7 @@ async def analyze_product_full_workflow(
 ) -> dict[str, object]:
     """Run ChinaFinder (1688/Taobao) + Vision + Supplier + BrickRunner cost formula."""
     from brph.agents.china_finder import ChinaFinder
-    from brph.adapters.browser_agent import AsideREPLAdapter, TaskStatus
+    from brph.adapters.browser_agent import TaskStatus, build_browser_adapter
     from brph.services.pipeline import ProductOrchestrator
 
     if is_emergency_stopped():
@@ -421,7 +421,7 @@ async def analyze_product_full_workflow(
         raise HTTPException(status_code=404, detail="Product not found")
 
     settings = BRPHSettings.from_env()
-    adapter = AsideREPLAdapter(
+    adapter = build_browser_adapter(
         settings.aside_cli,
         emergency_stop_checker=is_emergency_stopped,
     )

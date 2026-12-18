@@ -64,7 +64,7 @@ class AsideCLIConfig:
     """Settings for the Aside CLI browser agent adapter."""
 
     binary: str = "aside"
-    engine: str = "aside_repl"
+    engine: str = "hybrid"
     profile: str | None = None
     host: str | None = None
     permission_mode: str = "guard"
@@ -100,7 +100,7 @@ class BRPHSettings:
         """Build settings from environment variables with safe defaults."""
         aside_cfg = AsideCLIConfig(
             binary=os.getenv("BRPH_ASIDE_BINARY", "aside").strip() or "aside",
-            engine=os.getenv("BRPH_BROWSER_ENGINE", "aside_repl").strip() or "aside_repl",
+            engine=os.getenv("BRPH_BROWSER_ENGINE", "hybrid").strip() or "hybrid",
             profile=os.getenv("BRPH_ASIDE_PROFILE", "").strip() or None,
             host=os.getenv("BRPH_ASIDE_HOST", "").strip() or None,
             permission_mode="guard",  # Always enforce guard mode by default

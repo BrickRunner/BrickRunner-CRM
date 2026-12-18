@@ -158,3 +158,18 @@ async def test_aside_repl_adapter_extracts_items_and_detects_intervention() -> N
     ):
         res_blocked = await adapter.run_task(task)
     assert res_blocked.status == TaskStatus.NEEDS_HUMAN_INTERVENTION
+
+
+def test_hybrid_adapter_routes_avito_to_repl_and_china_to_cli() -> None:
+    from brph.adapters.browser_agent import (
+        AsideCLIAdapter,
+        AsideREPLAdapter,
+        HybridAsideAdapter,
+        build_browser_adapter,
+    )
+
+    hybrid = build_browser_adapter(AsideCLIConfig(engine="hybrid"))
+    assert isinstance(hybrid, HybridAsideAdapter)
+    assert isinstance(hybrid._select("avito"), AsideREPLAdapter)
+    assert isinstance(hybrid._select("taobao"), AsideCLIAdapter)
+    assert isinstance(hybrid._select("1688"), AsideCLIAdapter)
