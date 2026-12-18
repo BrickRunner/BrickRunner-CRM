@@ -379,6 +379,30 @@ async def get_analytics(db: AsyncSession = Depends(get_db_session)) -> dict[str,
     return await AnalyticsEngine.summarize(db)
 
 
+def _pick_best_offer(
+    product: MarketProduct, offers: list[ChinaProduct]
+) -> ChinaProduct | None:
+    """Prefer offers matching product brand/model tokens, then lowest price >= 10 CNY."""
+    if not offers:
+        return None
+    real_offers = [o for o in offers if o.price >= Decimal("10.00")] or offers
+    import re
+
+    tokens = [
+        t.lower()
+        for t in re.findall(r"[A-Za-z0-9]{3,}", f"{product.brand or ''} {product.model or ''} {product.title}")
+    ]
+    if tokens:
+        matched = [
+            o
+            for o in real_offers
+            if any(tok in o.title.lower() for tok in tokens)
+        ]
+        if matched:
+            return min(matched, key=lambda o: o.price)
+    return min(real_offers, key=lambda o: o.price)
+
+
 @app.post("/api/products/{product_id}/analyze")
 async def analyze_product_full_workflow(
     product_id: UUID,
@@ -417,8 +441,8 @@ async def analyze_product_full_workflow(
             "offers_found": 0,
         }
 
-    real_offers = [o for o in offers if o.price >= Decimal("10.00")]
-    best_offer = min(real_offers or offers, key=lambda o: o.price)
+    best_offer = _pick_best_offer(product, offers)
+    assert best_offer is not None
     supplier = (
         await db.get(Supplier, best_offer.supplier_id)
         if best_offer.supplier_id
@@ -474,7 +498,7 @@ async def get_comparison_table(
             )
         )
         real_offers = [o for o in offers if o.price >= Decimal("10.00")]
-        best = real_offers[0] if real_offers else (offers[0] if offers else None)
+        best = _pick_best_offer(p, offers)
         offers_1688 = [o for o in real_offers if o.platform == "1688"] or [
             o for o in offers if o.platform == "1688"
         ]

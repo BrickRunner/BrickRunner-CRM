@@ -36,6 +36,21 @@ _RU_TO_ZH_CATEGORY = {
 }
 
 
+def _matches_garment_type(product_title: str, offer_title: str) -> bool:
+    """Reject obvious wrong garment categories (e.g. pants/jackets when searching for a tank top)."""
+    p_low = (product_title or "").lower()
+    is_tank_or_tee = ("майк" in p_low or "футболк" in p_low) and "комплект" not in p_low
+    if is_tank_or_tee:
+        bad_zh = ("长裤", "卫裤", "裤子", "外套", "风衣", "防晒衣", "夹克", "卫衣", "连帽", "皮肤衣")
+        if any(tok in offer_title for tok in bad_zh):
+            return False
+    if "шорт" in p_low and "комплект" not in p_low:
+        bad_zh = ("长裤", "卫裤", "外套", "风衣", "夹克", "卫衣")
+        if any(tok in offer_title for tok in bad_zh):
+            return False
+    return True
+
+
 def build_china_search_query(product: MarketProduct) -> str:
     """Keep Latin brand/model tokens and map Russian garment words to Chinese."""
     raw = " ".join(
@@ -177,7 +192,7 @@ class ChinaFinder:
                 continue
 
             title = sanitize_untrusted_text(str(offer.get("title", "")), max_length=500)
-            if not title:
+            if not title or not _matches_garment_type(product.title, title):
                 continue
 
             price = Decimal(str(offer.get("price", "0")))

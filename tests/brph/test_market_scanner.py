@@ -10,3 +10,11 @@ def test_matches_keywords_rejects_unrelated_recommendations() -> None:
     assert _matches_keywords("Nike Dunk Low Chicago Bulls 42EU оригинал", kws) is False
     assert _matches_keywords("Штаны Nike aeroswift спортивные", kws) is False
     assert _matches_keywords("Шорты-разлетайки беговые Nike AeroSwift", kws) is False
+
+
+def test_matches_garment_type_filters_wrong_categories() -> None:
+    from brph.agents.china_finder import _matches_garment_type
+
+    assert _matches_garment_type("Майка Nike AeroSwift фиолетовая", "Nike耐克AeroSwift 跑步背心") is True
+    assert _matches_garment_type("Майка Nike AeroSwift фиолетовая", "春秋休闲运动长裤男子") is False
+    assert _matches_garment_type("Майка Nike AeroSwift фиолетовая", "防晒衣外套连帽男") is False
