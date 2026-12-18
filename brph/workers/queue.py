@@ -174,17 +174,20 @@ async def _run_job_async(job_id: str) -> str:
                         raw_items=result.result["items"],
                         keywords=[str(k) for k in kws],
                     )
-                    # Automatically run China image search + cost evaluation for top candidates
+                    # Automatically run China image search (Taobao first, then 1688) + evaluation
                     china_finder = ChinaFinder(adapter)
-                    for prod in saved_products[:5]:
+                    for prod in saved_products[:20]:
                         c_status, offers, _ = await china_finder.find_for_product(
-                            db, prod, platforms=("1688", "taobao")
+                            db, prod, platforms=("taobao", "1688")
                         )
-                        if c_status == TaskStatus.NEEDS_HUMAN_INTERVENTION:
-                            break
-                        real_offers = [o for o in offers if o.price >= Decimal("10.00")]
-                        if real_offers:
-                            best_offer = min(real_offers, key=lambda o: o.price)
+                        if c_status == TaskStatus.NEEDS_HUMAN_INTERVENTION and not offers:
+                            continue
+                        if offers:
+                            from brph.api.app import _pick_best_offer
+
+                            best_offer = _pick_best_offer(prod, offers)
+                            if best_offer is None:
+                                continue
                             sup = (
                                 await db.get(Supplier, best_offer.supplier_id)
                                 if best_offer.supplier_id

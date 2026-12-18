@@ -426,7 +426,7 @@ async def analyze_product_full_workflow(
         emergency_stop_checker=is_emergency_stopped,
     )
     status, offers, _ = await ChinaFinder(adapter).find_for_product(
-        db, product, platforms=("1688", "taobao"), clear_existing=True
+        db, product, platforms=("taobao", "1688"), clear_existing=True
     )
     if status == TaskStatus.NEEDS_HUMAN_INTERVENTION:
         return {

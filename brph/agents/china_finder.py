@@ -139,6 +139,7 @@ class ChinaFinder:
                 task_input: dict[str, Any] = {
                     "query": sanitize_untrusted_text(query, max_length=200),
                     "category": product.category,
+                    "max_results": 30,
                 }
                 if image_path:
                     task_input["image_path"] = image_path
@@ -152,7 +153,8 @@ class ChinaFinder:
                 if res.session_id:
                     last_session = res.session_id
                 if res.status != TaskStatus.COMPLETED:
-                    return res.status, all_offers, last_session
+                    # Do not abort other platforms (e.g. keep Taobao results if 1688 needs login)
+                    continue
 
                 raw_offers = res.result.get("offers", [])
                 if isinstance(raw_offers, list):

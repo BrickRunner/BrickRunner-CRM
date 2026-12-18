@@ -353,11 +353,13 @@ class AsideREPLAdapter(BrowserAgentAdapter):
         raise ValueError(f"Unsupported marketplace target: {task.target}")
 
     @staticmethod
-    def build_avito_search_js(search_url: str, max_results: int = 20) -> str:
+    def build_avito_search_js(search_url: str, max_results: int = 40) -> str:
         safe_url_json = json.dumps(search_url)
         return (
             f"const page = await openTab({safe_url_json});\n"
             "await page.waitForTimeout(3000);\n"
+            "await page.evaluate(() => window.scrollBy(0, 1400));\n"
+            "await page.waitForTimeout(1500);\n"
             "const data = await page.evaluate((limit) => {\n"
             "  const bodyText = (document.body?.innerText || '').slice(0, 1500);\n"
             "  const title = document.title || '';\n"
@@ -460,14 +462,14 @@ class AsideREPLAdapter(BrowserAgentAdapter):
             return (
                 f"let page = await openTab({home_url});\n"
                 "await page.waitForTimeout(2500);\n"
-                "const beforeTabs = new Set((await listBrowserTabs()).map(t => t.targetId));\n"
+                "const beforeMap = new Map((await listBrowserTabs()).map(t => [t.targetId, t.url]));\n"
                 f"await page.locator({input_sel}).waitFor({{ state: 'attached', timeout: 10000 }});\n"
                 f"await page.locator({input_sel}).setInputFiles({safe_img});\n"
                 "let searchUrl = null;\n"
-                "for (let i = 0; i < 20; i++) {\n"
+                "for (let i = 0; i < 30; i++) {\n"
                 "  await page.waitForTimeout(500);\n"
                 "  const tabs = await listBrowserTabs();\n"
-                "  const found = tabs.find(t => !beforeTabs.has(t.targetId) && t.url && t.url.includes('s.taobao.com/search'));\n"
+                "  const found = tabs.find(t => t.url && t.url.includes('s.taobao.com/search') && (beforeMap.get(t.targetId) !== t.url));\n"
                 "  if (found) { searchUrl = found.url; break; }\n"
                 "  if (page.url().includes('s.taobao.com/search')) { searchUrl = page.url(); break; }\n"
                 "}\n"
@@ -477,7 +479,9 @@ class AsideREPLAdapter(BrowserAgentAdapter):
                 "  if (!page.url().includes('s.taobao.com/search')) {\n"
                 "    page = await openTab(searchUrl);\n"
                 "  }\n"
-                "  await page.waitForTimeout(4000);\n"
+                "  await page.waitForTimeout(4500);\n"
+                "  await page.evaluate(() => window.scrollBy(0, 900));\n"
+                "  await page.waitForTimeout(1500);\n"
                 "  const data = await page.evaluate(({ limit, platform }) => {\n"
                 + cls._china_extract_js(platform, max_results)
                 + "  console.log(JSON.stringify(data));\n"
@@ -532,7 +536,7 @@ class AsideREPLAdapter(BrowserAgentAdapter):
     async def run_task(self, task: BrowserTask) -> BrowserTaskResult:
         assert_not_emergency_stopped(bool(self._emergency_stop_checker()))
         search_url = self.build_search_url(task)
-        max_results = int(task.input.get("max_results", 20))
+        max_results = int(task.input.get("max_results", 40))
         image_path = task.input.get("image_path")
         if task.target in {"1688", "taobao"} and isinstance(image_path, str) and image_path.strip():
             js_code = self.build_china_image_search_js(
