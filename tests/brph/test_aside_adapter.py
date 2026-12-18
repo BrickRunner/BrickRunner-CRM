@@ -173,3 +173,20 @@ def test_hybrid_adapter_routes_avito_to_repl_and_china_to_cli() -> None:
     assert isinstance(hybrid._select("avito"), AsideREPLAdapter)
     assert isinstance(hybrid._select("taobao"), AsideCLIAdapter)
     assert isinstance(hybrid._select("1688"), AsideCLIAdapter)
+
+
+def test_playwright_adapter_factory_and_url_builder() -> None:
+    from brph.adapters.browser_agent import build_browser_adapter
+    from brph.adapters.playwright_browser import PlaywrightBrowserAdapter
+
+    adapter = build_browser_adapter(AsideCLIConfig(engine="playwright"))
+    assert isinstance(adapter, PlaywrightBrowserAdapter)
+    url = adapter.build_avito_url(
+        BrowserTask(
+            agent="market_scanner",
+            target="avito",
+            action="search_products",
+            input={"keywords": ["майка Nike Aeroswift"]},
+        )
+    )
+    assert url.startswith("https://www.avito.ru/all?q=")

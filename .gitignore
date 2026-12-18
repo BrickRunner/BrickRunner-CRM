@@ -23,3 +23,6 @@ playwright-report/
 # Frontend
 web/node_modules/
 web/dist/
+
+# Persistent browser profiles (cookies/sessions)
+browser_profiles/

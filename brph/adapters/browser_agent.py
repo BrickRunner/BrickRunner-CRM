@@ -674,6 +674,12 @@ def build_browser_adapter(
     emergency_stop_checker: Any = None,
 ) -> BrowserAgentAdapter:
     """Factory returning the configured BrowserAgentAdapter."""
+    if config.engine == "playwright":
+        from brph.adapters.playwright_browser import PlaywrightBrowserAdapter
+
+        return PlaywrightBrowserAdapter(
+            config, emergency_stop_checker=emergency_stop_checker
+        )
     if config.engine == "aside_repl":
         return AsideREPLAdapter(config, emergency_stop_checker=emergency_stop_checker)
     if config.engine == "aside_exec":

@@ -61,10 +61,10 @@ def default_category_rules() -> dict[ProductCategory, CategoryRule]:
 
 @dataclass(frozen=True)
 class AsideCLIConfig:
-    """Settings for the Aside CLI browser agent adapter."""
+    """Settings for the browser agent adapter."""
 
     binary: str = "aside"
-    engine: str = "hybrid"
+    engine: str = "playwright"
     profile: str | None = None
     host: str | None = None
     permission_mode: str = "guard"
@@ -100,7 +100,7 @@ class BRPHSettings:
         """Build settings from environment variables with safe defaults."""
         aside_cfg = AsideCLIConfig(
             binary=os.getenv("BRPH_ASIDE_BINARY", "aside").strip() or "aside",
-            engine=os.getenv("BRPH_BROWSER_ENGINE", "hybrid").strip() or "hybrid",
+            engine=os.getenv("BRPH_BROWSER_ENGINE", "playwright").strip() or "playwright",
             profile=os.getenv("BRPH_ASIDE_PROFILE", "").strip() or None,
             host=os.getenv("BRPH_ASIDE_HOST", "").strip() or None,
             permission_mode="guard",  # Always enforce guard mode by default
