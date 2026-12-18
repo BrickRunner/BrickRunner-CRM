@@ -174,9 +174,11 @@ async def _run_job_async(job_id: str) -> str:
                         raw_items=result.result["items"],
                         keywords=[str(k) for k in kws],
                     )
-                    # Automatically run China image search (Taobao first, then 1688) + evaluation
+                    # Automatically run China image search in small batches (up to 5) with pacing
                     china_finder = ChinaFinder(adapter)
-                    for prod in saved_products[:20]:
+                    for idx, prod in enumerate(saved_products[:5]):
+                        if idx > 0:
+                            await asyncio.sleep(3)
                         c_status, offers, _ = await china_finder.find_for_product(
                             db, prod, platforms=("taobao", "1688")
                         )
