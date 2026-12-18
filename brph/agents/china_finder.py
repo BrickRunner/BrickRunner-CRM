@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal
+import io
 from pathlib import Path
 import re
 from typing import Any
 
 import httpx
+from PIL import Image
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,7 +78,16 @@ class ChinaFinder:
                 ctype = resp.headers.get("content-type", "")
                 if not ctype.startswith("image/") or len(resp.content) > 5 * 1024 * 1024:
                     return None
-                Path(rel_path).write_bytes(resp.content)
+                im = Image.open(io.BytesIO(resp.content)).convert("RGB")
+                # Ensure >= 400px so 1688/Taobao image search never rejects tiny thumbnails
+                min_side = min(im.size)
+                if min_side < 400:
+                    scale = 400 / max(1, min_side)
+                    im = im.resize(
+                        (int(im.width * scale), int(im.height * scale)),
+                        Image.Resampling.LANCZOS,
+                    )
+                im.save(rel_path, format="JPEG", quality=92)
             return rel_path
         except Exception:
             return None

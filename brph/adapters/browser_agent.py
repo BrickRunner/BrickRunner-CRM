@@ -448,48 +448,43 @@ class AsideREPLAdapter(BrowserAgentAdapter):
         platform: str,
         max_results: int = 15,
     ) -> str:
+        """Strictly search by image on 1688/Taobao without text-search fallback."""
+        _ = fallback_url
         safe_img = json.dumps(image_path)
-        safe_fallback = json.dumps(fallback_url)
         if platform == "taobao":
             home_url = json.dumps("https://www.taobao.com/")
             input_sel = json.dumps("input#image-search-custom-file-input")
-        else:
-            home_url = json.dumps("https://www.1688.com/")
-            input_sel = json.dumps("input.beacon-upload-input")
+            return (
+                f"let page = await openTab({home_url});\n"
+                "await page.waitForTimeout(2500);\n"
+                "const beforeTabs = new Set((await listBrowserTabs()).map(t => t.targetId));\n"
+                f"await page.locator({input_sel}).waitFor({{ state: 'attached', timeout: 10000 }});\n"
+                f"await page.locator({input_sel}).setInputFiles({safe_img});\n"
+                "await page.waitForTimeout(6000);\n"
+                "const afterTabs = await listBrowserTabs();\n"
+                "const newTab = afterTabs.find(t => !beforeTabs.has(t.targetId) && (t.url.includes('localImgKey') || t.url.includes('search')));\n"
+                "if (newTab && newTab.url) {\n"
+                "  page = await openTab(newTab.url);\n"
+                "  await page.waitForTimeout(3500);\n"
+                "}\n"
+                "const data = await page.evaluate(({ limit, platform }) => {\n"
+                + cls._china_extract_js(platform, max_results)
+                + "console.log(JSON.stringify(data));"
+            )
+
+        # 1688 direct image-search page
+        img_search_url = json.dumps(
+            "https://air.1688.com/kapp/1688-global/sales/search?tab=imageSearch&charset=utf8"
+        )
+        input_sel = json.dumps("input.beacon-upload-input")
         return (
-            f"let page = await openTab({home_url});\n"
-            "await page.waitForTimeout(2500);\n"
-            "const beforeTabs = new Set((await listBrowserTabs()).map(t => t.targetId));\n"
-            "let uploaded = false;\n"
-            "try {\n"
-            f"  await page.locator({input_sel}).setInputFiles({safe_img});\n"
-            "  uploaded = true;\n"
-            "  await page.waitForTimeout(5500);\n"
-            "} catch (e) {\n"
-            "  uploaded = false;\n"
-            "}\n"
-            "if (uploaded) {\n"
-            "  const afterTabs = await listBrowserTabs();\n"
-            "  const newTab = afterTabs.find(t => !beforeTabs.has(t.targetId) && (t.url.includes('search') || t.url.includes('localImgKey') || t.url.includes('imageSearch')));\n"
-            "  if (newTab && newTab.url) {\n"
-            "    page = await openTab(newTab.url);\n"
-            "    await page.waitForTimeout(3500);\n"
-            "  }\n"
-            "} else {\n"
-            f"  page = await openTab({safe_fallback});\n"
-            "  await page.waitForTimeout(3500);\n"
-            "}\n"
+            f"let page = await openTab({img_search_url});\n"
+            f"await page.locator({input_sel}).waitFor({{ state: 'attached', timeout: 10000 }});\n"
+            f"await page.locator({input_sel}).setInputFiles({safe_img});\n"
+            "await page.waitForTimeout(7500);\n"
             "const data = await page.evaluate(({ limit, platform }) => {\n"
             + cls._china_extract_js(platform, max_results)
-            + "if (!data.offers || data.offers.length === 0) {\n"
-            f"  page = await openTab({safe_fallback});\n"
-            "  await page.waitForTimeout(3500);\n"
-            "  const fbData = await page.evaluate(({ limit, platform }) => {\n"
-            + cls._china_extract_js(platform, max_results)
-            + "  console.log(JSON.stringify(fbData));\n"
-            "} else {\n"
-            "  console.log(JSON.stringify(data));\n"
-            "}"
+            + "console.log(JSON.stringify(data));"
         )
 
     def build_repl_command(self, js_code: str, title: str = "BRPH Browser Task") -> list[str]:
